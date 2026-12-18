@@ -20,6 +20,7 @@ const {
   mockQueueAdd,
   mockReserveWorkspaceDMSend,
   mockReleaseWorkspaceDMReservation,
+  mockProcessAiReply,
 } = vi.hoisted(() => ({
   mockPrisma: {
     zernioConnection: { findUnique: vi.fn() },
@@ -61,6 +62,11 @@ const {
   mockQueueAdd: vi.fn(),
   mockReserveWorkspaceDMSend: vi.fn(),
   mockReleaseWorkspaceDMReservation: vi.fn(),
+  mockProcessAiReply: vi.fn(),
+}));
+
+vi.mock("../lib/queue/ai-reply", () => ({
+  processAiReply: mockProcessAiReply,
 }));
 
 vi.mock("@/lib/db/client", () => ({
@@ -1453,6 +1459,18 @@ describe("DM Worker — DM keyword trigger", () => {
 
     expect(mockSendDirectMessage).not.toHaveBeenCalled();
     expect(mockSendDirectMessageWithLinkButton).not.toHaveBeenCalled();
+    expect(mockProcessAiReply).toHaveBeenCalledWith(
+      expect.objectContaining({ messageId: "mid_abc", messageText: "hello there" })
+    );
+  });
+
+  it("should keep the AI out of messages a campaign answers, or already answered", async () => {
+    const processor = getProcessor();
+    await processor(createMockMessageJob());
+    mockPrisma.dmLog.findUnique.mockResolvedValue({ status: "SENT" });
+    await processor(createMockMessageJob());
+
+    expect(mockProcessAiReply).not.toHaveBeenCalled();
   });
 
   it("should log the reply against the inbound message id for dedup", async () => {

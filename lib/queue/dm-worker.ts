@@ -64,6 +64,7 @@ import { TRACKED_LINK_ORDER } from "@/lib/tracking/link-order";
 import { hashRecipientId } from "@/lib/tracking/server";
 
 import { ZernioApiError } from "@/lib/zernio/client";
+import { processAiReply } from "./ai-reply";
 
 const BACKOFF_DELAYS = [5 * 60 * 1000, 15 * 60 * 1000, 45 * 60 * 1000];
 
@@ -1478,6 +1479,8 @@ async function processMessage(job: Job<ProcessMessageJob>): Promise<void> {
 
   const dedupeId = `dm:${messageId}`;
 
+  let campaignMatched = false;
+
   for (const automation of automations) {
     const matchResult = automation.matchAnyWord
       ? { matched: true, matchedKeyword: null }
@@ -1488,6 +1491,7 @@ async function processMessage(job: Job<ProcessMessageJob>): Promise<void> {
         );
 
     if (!matchResult.matched) continue;
+    campaignMatched = true;
 
     const existingLog = await prisma.dmLog.findUnique({
       where: {
@@ -1710,6 +1714,9 @@ async function processMessage(job: Job<ProcessMessageJob>): Promise<void> {
       throw error;
     }
   }
+
+  // A campaign always wins: the AI only sees messages none of them matched.
+  if (!campaignMatched) await processAiReply(job.data);
 }
 
 async function dispatchJob(job: Job<DmQueueJob>): Promise<void> {

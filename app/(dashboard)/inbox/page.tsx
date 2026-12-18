@@ -58,9 +58,17 @@ export default function InboxPage() {
   const [draft, setDraft] = useState("");
   const [sending, setSending] = useState(false);
   const [sendError, setSendError] = useState<string | null>(null);
+  const [aiEnabled, setAiEnabled] = useState(false);
+  const [drafting, setDrafting] = useState(false);
+  const [draftNote, setDraftNote] = useState<string | null>(null);
 
   const scrollRef = useRef<HTMLDivElement>(null);
   const conversationRequests = useRef(new Set<string>());
+  // The chat on screen, so a slow AI draft can't land in another person's chat.
+  const activeIdRef = useRef<string | null>(null);
+  useEffect(() => {
+    activeIdRef.current = activeId;
+  }, [activeId]);
 
   const active = conversations.find((c) => c.id === activeId) ?? null;
 
@@ -84,6 +92,17 @@ export default function InboxPage() {
         });
       })
       .catch(() => setAccounts([]));
+  }, []);
+
+  useEffect(() => {
+    fetch("/api/ai/settings")
+      .then((r) => r.json())
+      .then((payload) =>
+        setAiEnabled(
+          Boolean(payload.success && payload.data.configured && payload.data.mode !== "OFF")
+        )
+      )
+      .catch(() => setAiEnabled(false));
   }, []);
 
   // Remember the chosen account for the next visit.
@@ -129,6 +148,8 @@ export default function InboxPage() {
     // eslint-disable-next-line react-hooks/set-state-in-effect
     setActiveId(null);
     setMessages([]);
+    setDraft("");
+    setDraftNote(null);
     const cached = readCache<ConversationListItem[]>(
       convCacheKey(selectedAccountId),
       CACHE_MAX_AGE_MS
@@ -200,13 +221,52 @@ export default function InboxPage() {
   }, [messages]);
 
   function openConversation(id: string) {
+    // A reply written for one person must never be left in another's composer.
+    if (id !== activeId) setDraft("");
     setActiveId(id);
     setSendError(null);
+    setDraftNote(null);
     // Paint any cached thread synchronously so the pane never flashes empty
     // or shows the previously open conversation while the fetch runs.
     const cached = readCache<ThreadMessage[]>(msgCacheKey(id), CACHE_MAX_AGE_MS);
     setMessages(cached.data ?? []);
     setThreadLoading(!cached.data);
+  }
+
+  async function handleDraft() {
+    if (!active || drafting) return;
+    const conversationId = active.id;
+    setDrafting(true);
+    setSendError(null);
+    setDraftNote(null);
+    try {
+      const res = await fetch("/api/ai/draft", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ instagramAccountId: selectedAccountId, conversationId }),
+      });
+      const data = await res.json();
+      if (activeIdRef.current !== conversationId) return;
+      if (!data.success) {
+        setSendError(data.error ?? t("Could not write a draft. Please try again."));
+        return;
+      }
+      setDraft(data.data.reply);
+      setDraftNote(
+        data.data.unsupported.length
+          ? t("Check before sending. Not in your business information: {items}", {
+              items: data.data.unsupported.join(", "),
+            })
+          : data.data.action === "human"
+            ? t("The AI suggests that a person answers this one.")
+            : t("AI draft. Check it before you send.")
+      );
+    } catch {
+      if (activeIdRef.current === conversationId)
+        setSendError(t("Could not write a draft. Please try again."));
+    } finally {
+      setDrafting(false);
+    }
   }
 
   async function handleSend() {
@@ -225,6 +285,7 @@ export default function InboxPage() {
     };
     setMessages((prev) => [...prev, optimistic]);
     setDraft("");
+    setDraftNote(null);
 
     try {
       const res = await fetch("/api/instagram/conversations", {
@@ -395,16 +456,29 @@ export default function InboxPage() {
                 {sendError && (
                   <p className="mb-2 text-xs text-error">{sendError}</p>
                 )}
+                {draftNote && (
+                  <p role="status" className="mb-2 text-xs text-muted">{draftNote}</p>
+                )}
                 <div className="flex items-end gap-2">
                   <textarea
                     disabled={active.detailsUnavailable || !active.contact.id}
                     value={draft}
                     onChange={(e) => setDraft(e.target.value)}
                     onKeyDown={handleKeyDown}
-                    rows={1}
+                    rows={draft.length > 80 ? 4 : 1}
                     placeholder={t("Write a reply…  (Enter to send, Shift+Enter for a new line)")}
                     className="max-h-32 min-h-[40px] flex-1 resize-none rounded-lg border border-border bg-surface px-3 py-2 text-sm text-foreground placeholder:text-zinc-500 focus:border-accent/40 focus:outline-none"
                   />
+                  {aiEnabled && (
+                    <button
+                      type="button"
+                      onClick={() => void handleDraft()}
+                      disabled={drafting || sending || messages.length === 0 || active.detailsUnavailable}
+                      className="shrink-0 rounded-lg border border-border px-3 py-2 text-sm font-medium text-foreground hover:bg-surface-hover disabled:opacity-50"
+                    >
+                      {drafting ? t("Writing…") : t("Draft with AI")}
+                    </button>
+                  )}
                   <button
                     type="button"
                     onClick={() => void handleSend()}

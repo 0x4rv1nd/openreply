@@ -86,6 +86,8 @@ model Workspace {
   webhookEvents     WebhookEvent[]
   operationalEvents OperationalEvent[]
   serviceKeys       ServiceKey[]
+  aiSettings        AiSettings?
+  aiReplies         AiReply[]
 
   @@index([ownerId])
 }
@@ -444,4 +446,52 @@ model ZernioConnection {
 model PostbackDelivery {
   id String @id
   createdAt DateTime @default(now())
+}
+
+enum AiReplyMode {
+  OFF
+  /// Drafts in the Inbox only; a person presses Send.
+  DRAFT
+  /// Also answers DMs that no campaign matched.
+  AUTO
+}
+
+enum AiReplyStatus {
+  PENDING
+  SENT
+  SKIPPED
+  NEEDS_HUMAN
+  FAILED
+}
+
+model AiSettings {
+  workspaceId  String      @id
+  /// Gemini API key, encrypted with ENCRYPTION_KEY.
+  apiKey       String
+  mode         AiReplyMode @default(DRAFT)
+  /// The only facts the AI may state about the business.
+  businessInfo String      @default("")
+  createdAt    DateTime    @default(now())
+  updatedAt    DateTime    @updatedAt
+  workspace    Workspace   @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+}
+
+/// One row per inbound message the AI considered. The row is created before
+/// anything is sent, so a retried job can never answer the same message twice.
+model AiReply {
+  /// Instagram's id for the inbound message.
+  id                 String        @id
+  workspaceId        String
+  instagramAccountId String
+  senderId           String
+  messageText        String
+  replyText          String?
+  status             AiReplyStatus @default(PENDING)
+  reason             String?
+  createdAt          DateTime      @default(now())
+  updatedAt          DateTime      @updatedAt
+  workspace          Workspace     @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+
+  @@index([workspaceId, createdAt])
+  @@index([instagramAccountId, senderId, createdAt])
 }
