@@ -2,6 +2,7 @@ import { createDMWorker } from "@/lib/queue/dm-worker";
 import { recordWorkerHeartbeat } from "@/lib/ops/worker-health";
 import { reconcileComments } from "@/lib/polling/comment-reconciler";
 import { attachPendingNextReels } from "@/lib/automation/attach-next-reel";
+import { runPostScheduler } from "@/lib/publishing/scheduler";
 import os from "node:os";
 
 const worker = createDMWorker();
@@ -48,10 +49,29 @@ async function poll() {
 setTimeout(() => void poll(), 10_000);
 const pollTimer = setInterval(() => void poll(), POLL_INTERVAL_MS);
 
+// Scheduled Instagram and Facebook posts. A video can take minutes to
+// process, so a run that is still going skips the next tick.
+const POST_INTERVAL_MS = 20_000;
+let postsRunning = false;
+async function publishPosts() {
+  if (postsRunning) return;
+  postsRunning = true;
+  try {
+    await runPostScheduler();
+  } catch (error) {
+    const message = error instanceof Error ? error.message : "Unknown error";
+    console.error("[DM Worker] Post scheduler failed:", message);
+  } finally {
+    postsRunning = false;
+  }
+}
+const postTimer = setInterval(() => void publishPosts(), POST_INTERVAL_MS);
+
 async function shutdown(signal: string) {
   console.log(`[DM Worker] ${signal} received, closing worker`);
   clearInterval(heartbeatTimer);
   clearInterval(pollTimer);
+  clearInterval(postTimer);
   await worker.close();
   process.exit(0);
 }

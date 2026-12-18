@@ -20,6 +20,7 @@ const pageTitles: Record<string, StaticMessageKey> = {
   "/automations": "Campaigns",
   "/automations/new": "New Campaign",
   "/logs": "DM Logs",
+  "/posts": "Posts",
   "/settings": "Settings",
   "/diagnostics": "Diagnostics",
 };

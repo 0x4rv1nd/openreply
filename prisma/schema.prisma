@@ -88,6 +88,9 @@ model Workspace {
   serviceKeys       ServiceKey[]
   aiSettings        AiSettings?
   aiReplies         AiReply[]
+  facebookPages     FacebookPage[]
+  scheduledPosts    ScheduledPost[]
+  postMedia         PostMedia[]
 
   @@index([ownerId])
 }
@@ -166,6 +169,7 @@ model InstagramAccount {
   dmLogs      DmLog[]
   linkClicks  LinkClick[]
   followerSnapshots FollowerSnapshot[]
+  postTargets       PostTarget[]
 
   @@index([workspaceId])
 }
@@ -494,4 +498,116 @@ model AiReply {
 
   @@index([workspaceId, createdAt])
   @@index([instagramAccountId, senderId, createdAt])
+}
+
+/// A Facebook Page the workspace can publish to. The token is a Page access
+/// token from a long-lived user token, so it does not expire on a timer.
+model FacebookPage {
+  id          String   @id @default(cuid())
+  workspaceId String
+  pageId      String
+  name        String
+  /// Encrypted Page access token.
+  accessToken String
+  connectedAt DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  workspace Workspace    @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  targets   PostTarget[]
+
+  @@unique([workspaceId, pageId])
+}
+
+enum PostKind {
+  POST
+  REEL
+  STORY
+}
+
+enum PostStatus {
+  SCHEDULED
+  PUBLISHING
+  PUBLISHED
+  PARTIAL
+  FAILED
+}
+
+enum PostTargetStatus {
+  PENDING
+  PUBLISHED
+  FAILED
+}
+
+enum PostPlatform {
+  INSTAGRAM
+  FACEBOOK
+}
+
+enum MediaKind {
+  IMAGE
+  VIDEO
+}
+
+/// A post the worker publishes at scheduledAt to every target.
+model ScheduledPost {
+  id          String     @id @default(cuid())
+  workspaceId String
+  kind        PostKind
+  caption     String     @default("")
+  status      PostStatus @default(SCHEDULED)
+  scheduledAt DateTime
+  startedAt   DateTime?
+  finishedAt  DateTime?
+  createdAt   DateTime   @default(now())
+  updatedAt   DateTime   @updatedAt
+
+  workspace Workspace    @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  media     PostMedia[]
+  targets   PostTarget[]
+
+  @@index([status, scheduledAt])
+  @@index([workspaceId, scheduledAt])
+}
+
+/// An uploaded photo or video. The id is also its public file name, because
+/// Meta fetches the file by URL when it publishes. Uploads not attached to a
+/// post within a day are deleted.
+model PostMedia {
+  id           String    @id @default(cuid())
+  workspaceId  String
+  postId       String?
+  position     Int       @default(0)
+  kind         MediaKind
+  mimeType     String
+  size         Int
+  width        Int?
+  height       Int?
+  originalName String    @default("")
+  createdAt    DateTime  @default(now())
+
+  workspace Workspace      @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  post      ScheduledPost? @relation(fields: [postId], references: [id], onDelete: SetNull)
+
+  @@index([postId])
+  @@index([workspaceId, createdAt])
+}
+
+/// One account a post goes to, and how that went.
+model PostTarget {
+  id                 String           @id @default(cuid())
+  postId             String
+  platform           PostPlatform
+  instagramAccountId String?
+  facebookPageId     String?
+  status             PostTargetStatus @default(PENDING)
+  externalId         String?
+  permalink          String?
+  error              String?
+  publishedAt        DateTime?
+
+  post             ScheduledPost     @relation(fields: [postId], references: [id], onDelete: Cascade)
+  instagramAccount InstagramAccount? @relation(fields: [instagramAccountId], references: [id], onDelete: SetNull)
+  facebookPage     FacebookPage?     @relation(fields: [facebookPageId], references: [id], onDelete: SetNull)
+
+  @@index([postId])
 }

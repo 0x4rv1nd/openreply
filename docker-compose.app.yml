@@ -23,6 +23,10 @@ x-app: &app
   image: openreply-app:local
   restart: unless-stopped
   env_file: .env
+  # Photos and videos for scheduled posts. Instagram and Facebook download
+  # them from the web container, so they must outlive a rebuild.
+  volumes:
+    - uploads:/app/uploads
   environment:
     DATABASE_URL: ${DOCKER_DATABASE_URL:-postgresql://postgres:postgres@postgres:5432/openreply}
     REDIS_URL: ${DOCKER_REDIS_URL:-redis://redis:6379}
@@ -67,3 +71,6 @@ services:
     depends_on:
       web:
         condition: service_healthy
+
+volumes:
+  uploads:

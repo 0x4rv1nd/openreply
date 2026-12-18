@@ -20,13 +20,13 @@ function isUnified(auth: MetaAuth): boolean {
 // An Instagram Login token only works on graph.instagram.com; a Unified login
 // token (a business system user token) only on graph.facebook.com. The
 // Instagram endpoints keep the same paths on both hosts.
-function instagramGraphBase(auth: MetaAuth) {
+export function instagramGraphBase(auth: MetaAuth) {
   return isUnified(auth)
     ? facebookGraphBase()
     : `https://graph.instagram.com/${getMetaGraphApiVersion()}`;
 }
 
-function facebookGraphBase() {
+export function facebookGraphBase() {
   return `https://graph.facebook.com/${getMetaGraphApiVersion()}`;
 }
 
@@ -147,7 +147,7 @@ interface TokenResponse {
   expires_in?: number;
 }
 
-async function handleResponse<T>(response: Response): Promise<T> {
+export async function handleResponse<T>(response: Response): Promise<T> {
   const data = await response.json();
 
   if (!response.ok || (data as GraphApiError).error) {
