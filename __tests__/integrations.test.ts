@@ -3,9 +3,10 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 const state = vi.hoisted(() => ({
   keys: { findUnique: vi.fn(), update: vi.fn(), create: vi.fn(), findMany: vi.fn(), updateMany: vi.fn() },
   campaigns: { findFirst: vi.fn(), findMany: vi.fn() },
+  dmLogs: { findMany: vi.fn() }, aiReplies: { findMany: vi.fn() }, accounts: { findMany: vi.fn() },
   context: vi.fn(), eval: vi.fn(),
 }));
-vi.mock("@/lib/db/client", () => ({ prisma: { serviceKey: state.keys, automation: state.campaigns } }));
+vi.mock("@/lib/db/client", () => ({ prisma: { serviceKey: state.keys, automation: state.campaigns, dmLog: state.dmLogs, aiReply: state.aiReplies, instagramAccount: state.accounts } }));
 vi.mock("@/lib/workspace-access", () => ({ getCurrentWorkspaceContext: state.context, canManageWorkspace: (role: string) => ["OWNER", "ADMIN"].includes(role) }));
 vi.mock("ioredis", () => ({ default: class { status = "ready"; eval = state.eval; listenerCount() { return 1; } } }));
 
@@ -158,5 +159,52 @@ describe("request boundaries", () => {
     await expect(readJson(request({ padding: "x".repeat(65536) }))).rejects.toMatchObject({ status: 413 });
     await expect(readJson(request({}, { "content-type": "text/plain" }))).rejects.toMatchObject({ status: 415 });
     await expect(readJson(new Request("https://example.test", { method: "POST", headers: { "content-type": "application/json" }, body: "{" }))).rejects.toMatchObject({ status: 400 });
+  });
+});
+
+describe("message tools", () => {
+  const reader = { ...context, scopes: ["campaigns:read", "messages:read"] };
+
+  it("lists message tools only for keys with messages:read", () => {
+    expect(listTools(context).map(tool => tool.name)).toEqual(["list_campaigns", "get_campaign", "get_campaign_stats"]);
+    expect(listTools(reader).map(tool => tool.name)).toEqual(["list_campaigns", "get_campaign", "get_campaign_stats", "list_dm_logs", "list_ai_replies"]);
+    expect(listTools({ ...context, scopes: ["messages:read"] }).map(tool => tool.name)).toEqual(["list_dm_logs", "list_ai_replies"]);
+  });
+
+  it("refuses DM logs without messages:read", async () => {
+    await expect(callTool(context, "list_dm_logs", {})).rejects.toMatchObject({ status: 403 });
+    expect(state.dmLogs.findMany).not.toHaveBeenCalled();
+  });
+
+  it("reads DM logs scoped to the workspace with filters", async () => {
+    state.dmLogs.findMany.mockResolvedValue([]);
+    await callTool(reader, "list_dm_logs", { status: "sent", since: "2026-12-18T00:00:00Z", campaignId: "c1", limit: 5 });
+    const query = state.dmLogs.findMany.mock.calls[0][0];
+    expect(query.where).toEqual({ workspaceId: "workspace", automationId: "c1", createdAt: { gte: new Date("2026-12-18T00:00:00Z") }, status: "SENT" });
+    expect(query.take).toBe(5);
+    await callTool(reader, "list_dm_logs", {});
+    expect(state.dmLogs.findMany.mock.calls[1][0].take).toBe(50);
+  });
+
+  it("rejects bad arguments", async () => {
+    await expect(callTool(reader, "list_dm_logs", { status: "nope" })).rejects.toThrow(/status must be/);
+    await expect(callTool(reader, "list_dm_logs", { limit: 500 })).rejects.toThrow(/Invalid tool arguments/);
+    await expect(callTool(reader, "list_ai_replies", { extra: 1 })).rejects.toThrow(/Invalid tool arguments/);
+  });
+
+  it("names the account on AI replies", async () => {
+    state.aiReplies.findMany.mockResolvedValue([{ id: "m1", instagramAccountId: "a1", messageText: "hi", replyText: null, status: "SKIPPED", reason: "No reply needed", createdAt: new Date() }]);
+    state.accounts.findMany.mockResolvedValue([{ id: "a1", username: "shop" }]);
+    const rows = await callTool(reader, "list_ai_replies", { status: "skipped" }) as Array<Record<string, unknown>>;
+    expect(state.aiReplies.findMany.mock.calls[0][0].where).toEqual({ workspaceId: "workspace", status: "SKIPPED" });
+    expect(state.accounts.findMany.mock.calls[0][0].where).toEqual({ workspaceId: "workspace", id: { in: ["a1"] } });
+    expect(rows[0]).toMatchObject({ id: "m1", account: "shop" });
+    expect(rows[0]).not.toHaveProperty("instagramAccountId");
+  });
+
+  it("creates keys with both scopes", async () => {
+    const response = await createKey(new Request("https://example.test/api/integrations/keys", { method: "POST", headers: { "content-type": "application/json", origin: "https://example.test" }, body: JSON.stringify({ name: "Reader", scopes: ["campaigns:read", "messages:read"] }) }));
+    expect(response.status).toBe(201);
+    expect(state.keys.create.mock.calls[0][0].data.scopes).toEqual(["campaigns:read", "messages:read"]);
   });
 });

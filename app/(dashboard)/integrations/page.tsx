@@ -3,13 +3,14 @@
 import { useEffect, useState } from "react";
 import { useI18n } from "@/lib/i18n/provider";
 
-type Key = { id: string; name: string; expiresAt: string; revokedAt: string | null };
+type Key = { id: string; name: string; scopes: string[]; expiresAt: string; revokedAt: string | null };
 
 export default function IntegrationsPage() {
   const { t, locale } = useI18n();
   const [keys, setKeys] = useState<Key[]>([]);
   const [name, setName] = useState("");
   const [days, setDays] = useState(30);
+  const [withMessages, setWithMessages] = useState(false);
   const [token, setToken] = useState("");
   const [notice, setNotice] = useState("");
   const [busy, setBusy] = useState(false);
@@ -24,12 +25,15 @@ export default function IntegrationsPage() {
   useEffect(() => { void Promise.resolve().then(load).catch(e => setNotice(e.message)); }, []);
 
   async function create() {
-    if (!window.confirm(t("Create a read-only workspace key for {days} days? Anyone with this key can read your campaigns.", { days }))) return;
+    const prompt = withMessages
+      ? t("Create a read-only workspace key for {days} days? Anyone with this key can read your campaigns, DM logs and AI replies, including customers' messages.", { days })
+      : t("Create a read-only workspace key for {days} days? Anyone with this key can read your campaigns.", { days });
+    if (!window.confirm(prompt)) return;
     setBusy(true); setToken(""); setNotice("");
     try {
       const response = await fetch("/api/integrations/keys", {
         method: "POST", headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ name, days, scopes: ["campaigns:read"] }),
+        body: JSON.stringify({ name, days, scopes: withMessages ? ["campaigns:read", "messages:read"] : ["campaigns:read"] }),
       });
       const data = await response.json();
       if (!response.ok) throw new Error(data.error);
@@ -61,6 +65,8 @@ export default function IntegrationsPage() {
         {[30, 60, 90].map(value => <option key={value} value={value}>{t("{days} days", { days: value })}</option>)}
       </select></label>
       <p className="text-sm text-muted">{t("Applies only to new keys. Existing expiration dates do not change.")}</p>
+      <label className="flex items-start gap-2 text-sm"><input type="checkbox" disabled={busy} checked={withMessages} onChange={e => setWithMessages(e.target.checked)} className="mt-1" />
+        <span>{t("Also allow reading DM logs and AI replies (messages:read). These include what customers wrote.")}</span></label>
       <button disabled={busy || !name.trim()} onClick={create} className="rounded bg-accent px-4 py-2 text-white disabled:opacity-50">{t("Create key for {days} days", { days })}</button>
       {token && <div role="status" className="space-y-2">
         <p>{t("Shown once. Store securely; never put keys in URLs, screenshots or GitHub.")}</p>
@@ -71,7 +77,7 @@ export default function IntegrationsPage() {
     </section>
     <section className="space-y-3">{keys.map(key => <div key={key.id} className="rounded border border-border p-4">
       <strong>{key.name}</strong>
-      <p className="text-sm">campaigns:read · {t("Expires: {date}", { date: new Date(key.expiresAt).toLocaleDateString(locale) })}</p>
+      <p className="text-sm">{(key.scopes ?? ["campaigns:read"]).join(", ")} · {t("Expires: {date}", { date: new Date(key.expiresAt).toLocaleDateString(locale) })}</p>
       {key.revokedAt ? <span>{t("Revoked")}</span> : <button disabled={busy} onClick={() => revoke(key)} className="text-red-500">{t("Revoke key")}</button>}
     </div>)}</section>
     <section className="space-y-2 text-sm">
@@ -79,6 +85,7 @@ export default function IntegrationsPage() {
       <p>MCP: <code>/api/mcp</code> · REST: <code>/api/v1/campaigns</code></p>
       <p>{t("Streamable HTTP with an Authorization: Bearer header. This server does not provide OAuth; use a client that supports custom headers.")}</p>
       <p>{t("Campaign lists are limited to 100. Use get_campaign for complete settings and destination links; clicks are raw requests, not unique recipients.")}</p>
+      <p>{t("With messages:read, list_dm_logs and list_ai_replies return up to 100 rows, newest first.")}</p>
     </section>
   </div>;
 }

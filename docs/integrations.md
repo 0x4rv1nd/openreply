@@ -42,6 +42,16 @@ Tools (all read-only; scope `campaigns:read`):
 - `get_campaign_stats` with `{ "id": "..." }`: aggregate send outcomes and raw
   link requests. These are **not** unique recipients or CRM conversions.
 
+With scope `messages:read` (opt in when creating the key; it exposes what
+customers wrote):
+
+- `list_dm_logs` with optional `{ "since", "status", "campaignId", "limit" }`:
+  campaign DM outcomes, newest first, up to 100 (default 50).
+- `list_ai_replies` with optional `{ "since", "status", "limit" }`: messages the
+  AI replier considered, its reply, and why it sent or held it.
+
+`since` is an ISO date-time. Both tools are read-only and workspace-scoped.
+
 Example safe verification: ask your client to list campaigns, then read one
 campaign's destination URLs without changing anything. There are no mutation,
 activation, publish, account-token or messaging tools in this contribution.
