@@ -117,7 +117,6 @@
   "Details unavailable": "無法取得詳細資料",
   "Diagnostics": "系統診斷",
   "Disconnect": "中斷連線",
-  "Disconnect Instagram? Campaigns for this account will stop sending DMs.": "確定要中斷 Instagram 連線嗎？此帳號的活動將停止傳送私訊。",
   "Disconnecting...": "正在中斷連線…",
   "Dismiss demo notice": "關閉示範網站提示",
   "Down": "下降",
@@ -552,5 +551,8 @@
   "Uploading…": "上傳中…",
   "Use a JPEG, PNG or WebP photo, or an MP4 or MOV video.": "請使用 JPEG、PNG 或 WebP 相片，或 MP4、MOV 影片。",
   "View": "查看",
-  "When": "時間"
+  "When": "時間",
+  "Disconnect @{username}? This permanently deletes its campaigns and DM history. To renew access, use Reconnect instead.": "確定要中斷 @{username} 的連線嗎？這會永久刪除此帳號的活動與私訊紀錄。若要更新授權，請改用「重新連線」。",
+  "Reconnect": "重新連線",
+  "Log in again to renew access. Campaigns and history are kept.": "重新登入以更新授權，活動與紀錄都會保留。"
 }

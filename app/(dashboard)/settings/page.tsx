@@ -80,8 +80,8 @@ export default function SettingsPage() {
     if (payload.success) setMembersData(payload.data);
   }
 
-  async function disconnectInstagram(instagramAccountId: string) {
-    if (!confirm(t("Disconnect Instagram? Campaigns for this account will stop sending DMs."))) {
+  async function disconnectInstagram(instagramAccountId: string, username: string) {
+    if (!confirm(t("Disconnect @{username}? This permanently deletes its campaigns and DM history. To renew access, use Reconnect instead.", { username }))) {
       return;
     }
 
@@ -207,8 +207,18 @@ export default function SettingsPage() {
                     · {account.webhookSubscribed ? t("Webhook ready") : t("Webhook pending")}
                   </p>
                 </div>
+                <div className="flex gap-2">
+                {account.provider !== "ZERNIO" && (
+                  <a
+                    href="/api/instagram/connect"
+                    title={t("Log in again to renew access. Campaigns and history are kept.")}
+                    className="inline-flex items-center justify-center rounded border border-border px-4 py-2 text-sm font-medium text-foreground transition-all hover:bg-surface"
+                  >
+                    {t("Reconnect")}
+                  </a>
+                )}
                 <button
-                  onClick={() => disconnectInstagram(account.id)}
+                  onClick={() => disconnectInstagram(account.id, account.username)}
                   disabled={busy === `disconnect:${account.id}`}
                   className="inline-flex items-center justify-center rounded border border-error/20 px-4 py-2 text-sm font-medium text-error transition-all hover:border-error/40 hover:bg-error/10 disabled:opacity-50"
                 >
@@ -216,6 +226,7 @@ export default function SettingsPage() {
                     ? t("Disconnecting...")
                     : t("Disconnect")}
                 </button>
+                </div>
               </div>
             ))}
           </div>
