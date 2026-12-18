@@ -1,11 +1,12 @@
 import { z } from "zod";
 
 const API = "https://generativelanguage.googleapis.com/v1beta";
-// The light model answers fast and has room on the free plan; the bigger one is
-// limited to a few requests a minute there, so it only steps in when needed.
+// The fallback is an older light model that has stayed quick when the first
+// one is slow or busy. It must be a model the API key can call.
 export const GEMINI_MODEL = process.env.GEMINI_MODEL || "gemini-3.5-flash-lite";
-const FALLBACK_MODEL = process.env.GEMINI_FALLBACK_MODEL || "gemini-4-hydrogen";
-const TIMEOUT_MS = 20_000;
+const FALLBACK_MODEL = process.env.GEMINI_FALLBACK_MODEL || "gemini-2.5-flash-lite";
+// The first model sometimes takes over 20 s; a slow reply beats none.
+const TIMEOUT_MS = 40_000;
 
 export class GeminiError extends Error {
   constructor(

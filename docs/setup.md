@@ -126,7 +126,7 @@ Optional, for tuning the polling reconciler (defaults are fine to start):
 
 | Variable | Default | What it does |
 | --- | --- | --- |
-| `GEMINI_MODEL`, `GEMINI_FALLBACK_MODEL` | `gemini-3.5-flash-lite`, `gemini-4-hydrogen` | Models for AI replies. The fallback is used when the first is busy. The API key itself is added in Settings. |
+| `GEMINI_MODEL`, `GEMINI_FALLBACK_MODEL` | `gemini-3.5-flash-lite`, `gemini-2.5-flash-lite` | Models for AI replies. The fallback is used when the first is busy. The API key itself is added in Settings. |
 | `UPLOAD_DIR` | `./uploads` | Where photos and videos for scheduled posts are stored. Instagram and Facebook download them from `/api/media/…`, so `NEXTAUTH_URL` must be a public HTTPS address. Keep it on a volume that both the web app and the worker can reach. |
 | `META_PAGES_CONFIG_ID` | — | For posting to Facebook Pages from a business app that uses Facebook Login for Business: the ID of a login configuration with `pages_show_list`, `pages_read_engagement` and `pages_manage_posts`. Without it, the Page login asks for those permissions directly. |
 | `COMMENT_POLL_INTERVAL_MS` | `300000` | How often the worker sweeps for missed comments (5 min). |
