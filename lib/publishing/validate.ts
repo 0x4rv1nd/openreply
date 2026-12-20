@@ -1,4 +1,4 @@
-import type { PublishKind } from "./types";
+import type { PublishKind, TrialGraduation } from "./types";
 
 export const MAX_CAPTION = 2200;
 export const MAX_POST_ITEMS = 10;
@@ -16,13 +16,16 @@ export interface PostDraft {
   media: MediaFacts[];
   instagramTargets: number;
   facebookTargets: number;
+  youtubeTargets?: number;
+  trialGraduation?: TrialGraduation | null;
   scheduledAt: Date;
 }
 
 /** Returns why the post cannot be published as asked, or null when it can. */
 export function validatePost(draft: PostDraft, now = new Date()): string | null {
   const { kind, caption, media, instagramTargets, facebookTargets } = draft;
-  if (instagramTargets + facebookTargets === 0)
+  const youtubeTargets = draft.youtubeTargets ?? 0;
+  if (instagramTargets + facebookTargets + youtubeTargets === 0)
     return "Choose at least one account to post to.";
   if (caption.length > MAX_CAPTION)
     return `Captions can be up to ${MAX_CAPTION} characters.`;
@@ -30,6 +33,15 @@ export function validatePost(draft: PostDraft, now = new Date()): string | null 
     return "Instagram allows up to 30 hashtags.";
 
   const videos = media.filter((item) => item.kind === "VIDEO").length;
+  if (youtubeTargets > 0) {
+    if (kind === "STORY") return "YouTube does not take stories. Post the video as a reel or a post.";
+    if (media.length !== 1 || videos !== 1)
+      return "YouTube needs exactly one video, with no photos.";
+  }
+  if (draft.trialGraduation) {
+    if (kind !== "REEL") return "Only reels can be trial reels.";
+    if (instagramTargets === 0) return "Trial reels are an Instagram feature. Choose an Instagram account.";
+  }
   if (kind === "REEL" && (media.length !== 1 || videos !== 1))
     return "A reel needs exactly one video.";
   if (kind === "STORY" && media.length !== 1)

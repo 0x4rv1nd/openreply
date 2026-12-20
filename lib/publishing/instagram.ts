@@ -1,5 +1,5 @@
 import { handleResponse, instagramGraphBase, type MetaAuth } from "@/lib/meta/client";
-import type { PublishItem, PublishKind, PublishResult } from "./types";
+import type { PublishItem, PublishKind, PublishResult, TrialGraduation } from "./types";
 
 // Instagram fetches every photo and video from a public URL, then prepares it
 // in a "container" that is published once its status is FINISHED. Containers
@@ -18,6 +18,8 @@ export interface InstagramPublishOptions {
   sleep?: (ms: number) => Promise<void>;
   /** How long to wait for Instagram to process one container. */
   timeoutMs?: number;
+  /** Post a reel as a trial reel, shown to non-followers first. */
+  trialGraduation?: TrialGraduation | null;
 }
 
 const defaultSleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
@@ -53,7 +55,8 @@ async function get<T>(fetchImpl: Fetch, url: string, auth: MetaAuth): Promise<T>
 export function instagramContainerParams(
   kind: PublishKind,
   items: PublishItem[],
-  caption: string
+  caption: string,
+  trialGraduation?: TrialGraduation | null
 ): { children?: Record<string, string>[]; container: Record<string, string> } {
   if (items.length === 0) throw new Error("Instagram needs a photo or a video.");
 
@@ -75,7 +78,11 @@ export function instagramContainerParams(
         media_type: "REELS",
         video_url: video.url,
         caption,
-        share_to_feed: "true",
+        // A trial reel goes to non-followers first, so it is not shared to
+        // the profile grid until it graduates.
+        ...(trialGraduation
+          ? { trial_params: JSON.stringify({ graduation_strategy: trialGraduation }) }
+          : { share_to_feed: "true" }),
       },
     };
   }
@@ -133,7 +140,12 @@ export async function publishToInstagram(
   const timeoutMs = options.timeoutMs ?? 10 * 60_000;
   const base = instagramGraphBase(target.auth);
   const mediaUrl = `${base}/${target.instagramId}/media`;
-  const { children, container } = instagramContainerParams(kind, items, caption);
+  const { children, container } = instagramContainerParams(
+    kind,
+    items,
+    caption,
+    options.trialGraduation
+  );
 
   const params = { ...container };
   if (children) {

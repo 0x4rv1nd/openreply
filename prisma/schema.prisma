@@ -89,6 +89,7 @@ model Workspace {
   aiSettings        AiSettings?
   aiReplies         AiReply[]
   facebookPages     FacebookPage[]
+  youtubeChannels   YouTubeChannel[]
   scheduledPosts    ScheduledPost[]
   postMedia         PostMedia[]
 
@@ -518,6 +519,24 @@ model FacebookPage {
   @@unique([workspaceId, pageId])
 }
 
+/// A YouTube channel the workspace uploads videos to. Google access tokens last
+/// an hour, so the refresh token is kept and exchanged before each upload.
+model YouTubeChannel {
+  id           String   @id @default(cuid())
+  workspaceId  String
+  channelId    String
+  title        String
+  /// Encrypted OAuth refresh token.
+  refreshToken String
+  connectedAt  DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  workspace Workspace    @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  targets   PostTarget[]
+
+  @@unique([workspaceId, channelId])
+}
+
 enum PostKind {
   POST
   REEL
@@ -538,9 +557,17 @@ enum PostTargetStatus {
   FAILED
 }
 
+/// How an Instagram trial reel reaches followers: shared from the app by a
+/// person, or by Instagram when it does well with non-followers.
+enum TrialGraduation {
+  MANUAL
+  SS_PERFORMANCE
+}
+
 enum PostPlatform {
   INSTAGRAM
   FACEBOOK
+  YOUTUBE
 }
 
 enum MediaKind {
@@ -554,6 +581,8 @@ model ScheduledPost {
   workspaceId String
   kind        PostKind
   caption     String     @default("")
+  /// Set for an Instagram reel posted as a trial reel (non-followers first).
+  trialGraduation TrialGraduation?
   status      PostStatus @default(SCHEDULED)
   scheduledAt DateTime
   startedAt   DateTime?
@@ -599,6 +628,7 @@ model PostTarget {
   platform           PostPlatform
   instagramAccountId String?
   facebookPageId     String?
+  youtubeChannelId   String?
   status             PostTargetStatus @default(PENDING)
   externalId         String?
   permalink          String?
@@ -608,6 +638,7 @@ model PostTarget {
   post             ScheduledPost     @relation(fields: [postId], references: [id], onDelete: Cascade)
   instagramAccount InstagramAccount? @relation(fields: [instagramAccountId], references: [id], onDelete: SetNull)
   facebookPage     FacebookPage?     @relation(fields: [facebookPageId], references: [id], onDelete: SetNull)
+  youtubeChannel   YouTubeChannel?   @relation(fields: [youtubeChannelId], references: [id], onDelete: SetNull)
 
   @@index([postId])
 }

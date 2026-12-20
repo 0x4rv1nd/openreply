@@ -3,8 +3,8 @@
 /**
  * Posts
  *
- * Schedule photos, videos, reels and stories to Instagram accounts and
- * Facebook Pages. The worker publishes them at the chosen time.
+ * Schedule photos, videos, reels and stories to Instagram accounts, Facebook
+ * Pages and YouTube channels. The worker publishes them at the chosen time.
  */
 
 import { Suspense, useCallback, useEffect, useRef, useState } from "react";
@@ -15,22 +15,27 @@ import type { StaticMessageKey } from "@/lib/i18n";
 type Kind = "POST" | "REEL" | "STORY";
 type PostStatus = "SCHEDULED" | "PUBLISHING" | "PUBLISHED" | "PARTIAL" | "FAILED";
 type TargetStatus = "PENDING" | "PUBLISHED" | "FAILED";
+type Platform = "INSTAGRAM" | "FACEBOOK" | "YOUTUBE";
+type TrialGraduation = "MANUAL" | "SS_PERFORMANCE";
 
 interface PostsData {
   canManage: boolean;
   facebookAvailable: boolean;
   instagramAccounts: Array<{ id: string; username: string }>;
   facebookPages: Array<{ id: string; name: string }>;
+  youtubeAvailable: boolean;
+  youtubeChannels: Array<{ id: string; title: string }>;
   posts: Array<{
     id: string;
     kind: Kind;
     caption: string;
+    trialGraduation: TrialGraduation | null;
     status: PostStatus;
     scheduledAt: string;
     media: Array<{ id: string; kind: "IMAGE" | "VIDEO"; url: string }>;
     targets: Array<{
       id: string;
-      platform: "INSTAGRAM" | "FACEBOOK";
+      platform: Platform;
       name: string | null;
       status: TargetStatus;
       permalink: string | null;
@@ -76,6 +81,22 @@ const FACEBOOK_NOTICES: Record<string, StaticMessageKey> = {
   forbidden: "Only workspace owners and admins can connect Pages.",
   none: "No Pages found. Make sure you manage the Page and allowed OpenReply to use it.",
   misconfigured: "The Facebook app settings are missing on the server.",
+};
+
+const YOUTUBE_NOTICES: Record<string, StaticMessageKey> = {
+  denied: "YouTube connection was cancelled.",
+  invalid: "YouTube connection failed. Try again.",
+  error: "YouTube connection failed. Try again.",
+  forbidden: "Only workspace owners and admins can connect channels.",
+  none: "No YouTube channel found for that Google account. Create a channel first, or pick the brand account that owns it.",
+  scope: "Allow OpenReply to upload videos, then connect again.",
+  misconfigured: "The Google app settings for YouTube are missing on the server.",
+};
+
+const PLATFORM_LABEL: Record<Platform, StaticMessageKey> = {
+  INSTAGRAM: "Instagram",
+  FACEBOOK: "Facebook",
+  YOUTUBE: "YouTube",
 };
 
 const IMAGE_TYPES = ["image/jpeg", "image/png", "image/webp"];
@@ -126,18 +147,21 @@ function localInputValue(date: Date) {
   return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}T${pad(date.getHours())}:${pad(date.getMinutes())}`;
 }
 
-function FacebookNotice() {
+function ConnectionNotice() {
   const { t } = useI18n();
   const params = useSearchParams();
-  const result = params.get("facebook");
-  if (!result) return null;
-  if (result === "connected")
+  const count = params.get("count") ?? "0";
+  const facebook = params.get("facebook");
+  const youtube = params.get("youtube");
+  if (facebook === "connected" || youtube === "connected")
     return (
       <p role="status" className="text-sm text-success">
-        {t("Facebook Pages connected: {count}", { count: params.get("count") ?? "0" })}
+        {facebook
+          ? t("Facebook Pages connected: {count}", { count })
+          : t("YouTube channels connected: {count}", { count })}
       </p>
     );
-  const notice = FACEBOOK_NOTICES[result];
+  const notice = facebook ? FACEBOOK_NOTICES[facebook] : youtube ? YOUTUBE_NOTICES[youtube] : undefined;
   return notice ? <p role="alert" className="text-sm text-error">{t(notice)}</p> : null;
 }
 
@@ -150,6 +174,8 @@ export default function PostsPage() {
   const [uploads, setUploads] = useState<Upload[]>([]);
   const [instagramIds, setInstagramIds] = useState<string[]>([]);
   const [facebookIds, setFacebookIds] = useState<string[]>([]);
+  const [youtubeIds, setYoutubeIds] = useState<string[]>([]);
+  const [trial, setTrial] = useState<TrialGraduation | null>(null);
   const [when, setWhen] = useState<"now" | "later">("now");
   const [scheduledLocal, setScheduledLocal] = useState(() =>
     localInputValue(new Date(Date.now() + 60 * 60_000))
@@ -225,7 +251,8 @@ export default function PostsPage() {
 
   const uploading = uploads.some((u) => !u.id && !u.error);
   const failedUpload = uploads.some((u) => u.error);
-  const targets = instagramIds.length + facebookIds.length;
+  const targets = instagramIds.length + facebookIds.length + youtubeIds.length;
+  const trialPossible = kind === "REEL" && instagramIds.length > 0;
 
   async function submit() {
     setSubmitting(true);
@@ -237,6 +264,8 @@ export default function PostsPage() {
         mediaIds: uploads.map((u) => u.id),
         instagramAccountIds: instagramIds,
         facebookPageIds: facebookIds,
+        youtubeChannelIds: youtubeIds,
+        trialGraduation: trialPossible ? trial : null,
         scheduledAt: when === "later" ? new Date(scheduledLocal).toISOString() : null,
       });
       uploads.forEach((u) => URL.revokeObjectURL(u.preview));
@@ -255,7 +284,7 @@ export default function PostsPage() {
     const question =
       status === "SCHEDULED"
         ? t("Cancel this scheduled post?")
-        : t("Remove this post from the list? It stays on Instagram and Facebook.");
+        : t("Remove this post from the list? It stays where it was published.");
     if (!confirm(question)) return;
     try {
       await call(`/api/posts/${id}`, "DELETE");
@@ -276,13 +305,24 @@ export default function PostsPage() {
     }
   }
 
+  async function disconnectChannel(id: string) {
+    if (!confirm(t("Disconnect this YouTube channel? Scheduled posts to it will fail."))) return;
+    try {
+      await call(`/api/youtube/channels/${id}`, "DELETE");
+      setYoutubeIds((ids) => ids.filter((x) => x !== id));
+      await load();
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e));
+    }
+  }
+
   const toggle = (list: string[], id: string) =>
     list.includes(id) ? list.filter((x) => x !== id) : [...list, id];
 
   return (
     <div className="space-y-6">
       <Suspense fallback={null}>
-        <FacebookNotice />
+        <ConnectionNotice />
       </Suspense>
       {error && <p role="alert" className="text-sm text-error">{error}</p>}
 
@@ -294,7 +334,7 @@ export default function PostsPage() {
         <section className="panel rounded p-4 sm:p-6" aria-labelledby="new-post-heading">
           <h2 id="new-post-heading" className="text-base font-semibold">{t("New post")}</h2>
           <p className="mt-1 text-sm text-muted">
-            {t("Publish now or at a set time to your Instagram accounts and Facebook Pages.")}
+            {t("Publish now or at a set time to your Instagram accounts, Facebook Pages and YouTube channels.")}
           </p>
 
           <form
@@ -427,15 +467,78 @@ export default function PostsPage() {
                   </button>
                 </div>
               ))}
-              {data.facebookAvailable && (
-                <a href="/api/facebook/connect" className="inline-block text-sm text-accent underline underline-offset-4">
-                  {data.facebookPages.length ? t("Connect another Facebook Page") : t("Connect a Facebook Page")}
-                </a>
-              )}
+              {data.youtubeChannels.map((channel) => (
+                <div key={channel.id} className="flex items-center gap-2 text-sm">
+                  <label className="flex items-center gap-2">
+                    <input
+                      type="checkbox"
+                      checked={youtubeIds.includes(channel.id)}
+                      onChange={() => setYoutubeIds((ids) => toggle(ids, channel.id))}
+                    />
+                    {t("YouTube")} · {channel.title}
+                  </label>
+                  <button
+                    type="button"
+                    onClick={() => void disconnectChannel(channel.id)}
+                    className="text-xs text-muted underline underline-offset-4 hover:text-foreground"
+                  >
+                    {t("Disconnect")}
+                  </button>
+                </div>
+              ))}
+              <div className="flex flex-wrap gap-x-4 gap-y-1">
+                {data.facebookAvailable && (
+                  <a href="/api/facebook/connect" className="inline-block text-sm text-accent underline underline-offset-4">
+                    {data.facebookPages.length ? t("Connect another Facebook Page") : t("Connect a Facebook Page")}
+                  </a>
+                )}
+                {data.youtubeAvailable && (
+                  <a href="/api/youtube/connect" className="inline-block text-sm text-accent underline underline-offset-4">
+                    {data.youtubeChannels.length ? t("Connect another YouTube channel") : t("Connect a YouTube channel")}
+                  </a>
+                )}
+              </div>
               <p className="text-xs text-muted">
                 {t("Facebook only allows posting to Pages, not to personal profiles. If Instagram refuses to publish, reconnect the account in Settings to allow content publishing.")}
               </p>
+              {data.youtubeChannels.length > 0 && (
+                <p className="text-xs text-muted">
+                  {t("YouTube takes one video per post, published as public. The caption's first line is the title. Vertical videos up to 3 minutes appear as Shorts.")}
+                </p>
+              )}
             </fieldset>
+
+            {trialPossible && (
+              <fieldset className="space-y-2">
+                <legend className="text-sm font-medium">{t("Trial reel")}</legend>
+                <label className="flex items-start gap-2 text-sm">
+                  <input
+                    type="checkbox"
+                    className="mt-1"
+                    checked={trial !== null}
+                    onChange={(e) => setTrial(e.target.checked ? "MANUAL" : null)}
+                  />
+                  <span>
+                    {t("Post to Instagram as a trial reel")}
+                    <span className="block text-xs text-muted">
+                      {t("Instagram shows it to people who don't follow you first. It doesn't appear on your profile or to followers until it is shared with them.")}
+                    </span>
+                  </span>
+                </label>
+                {trial !== null && (
+                  <div className="space-y-1 pl-6">
+                    <label className="flex items-center gap-2 text-sm">
+                      <input type="radio" name="trial" checked={trial === "MANUAL"} onChange={() => setTrial("MANUAL")} />
+                      {t("I'll share it with followers myself in the Instagram app")}
+                    </label>
+                    <label className="flex items-center gap-2 text-sm">
+                      <input type="radio" name="trial" checked={trial === "SS_PERFORMANCE"} onChange={() => setTrial("SS_PERFORMANCE")} />
+                      {t("Share it with followers automatically if it performs well")}
+                    </label>
+                  </div>
+                )}
+              </fieldset>
+            )}
 
             <fieldset className="space-y-2">
               <legend className="text-sm font-medium">{t("When")}</legend>
@@ -500,6 +603,9 @@ export default function PostsPage() {
                 <div className="flex flex-wrap items-center gap-2 text-sm">
                   <span className="font-medium">{new Date(post.scheduledAt).toLocaleString()}</span>
                   <span className="text-muted">{t(KINDS.find((k) => k.value === post.kind)!.label)}</span>
+                  {post.trialGraduation && (
+                    <span className="rounded bg-accent/10 px-2 py-0.5 text-xs text-accent">{t("Trial reel")}</span>
+                  )}
                   <span className={`rounded px-2 py-0.5 text-xs ${POST_STATUS[post.status].className}`}>
                     {t(POST_STATUS[post.status].label)}
                   </span>
@@ -509,7 +615,7 @@ export default function PostsPage() {
                   {post.targets.map((target) => (
                     <li key={target.id}>
                       <span className="text-foreground">
-                        {target.platform === "INSTAGRAM" ? t("Instagram") : t("Facebook")} · {target.name ?? t("Disconnected")}
+                        {t(PLATFORM_LABEL[target.platform])} · {target.name ?? t("Disconnected")}
                       </span>
                       {" — "}
                       <span className={target.status === "FAILED" ? "text-error" : target.status === "PUBLISHED" ? "text-success" : "text-muted"}>

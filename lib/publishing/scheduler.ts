@@ -4,8 +4,9 @@ import { PermissionError, TokenExpiredError } from "@/lib/meta/client";
 import { decryptToken } from "@/lib/meta/oauth";
 import { publishToFacebook } from "./facebook";
 import { publishToInstagram } from "./instagram";
-import { deleteMediaFile, publicMediaUrl } from "./storage";
-import type { PublishItem, PublishResult } from "./types";
+import { deleteMediaFile, mediaFilePath, publicMediaUrl } from "./storage";
+import type { PublishItem, PublishResult, TrialGraduation } from "./types";
+import { publishToYouTube } from "./youtube";
 
 // Runs in the worker. Each due post is claimed by flipping SCHEDULED to
 // PUBLISHING, so two workers can never publish the same post twice.
@@ -23,8 +24,10 @@ export function finalStatus(statuses: TargetStatus[]) {
   return published > 0 ? ("PARTIAL" as const) : ("FAILED" as const);
 }
 
-export function describePublishError(error: unknown, platform: "INSTAGRAM" | "FACEBOOK") {
-  const name = platform === "INSTAGRAM" ? "Instagram" : "Facebook";
+type Platform = "INSTAGRAM" | "FACEBOOK" | "YOUTUBE";
+
+export function describePublishError(error: unknown, platform: Platform) {
+  const name = { INSTAGRAM: "Instagram", FACEBOOK: "Facebook", YOUTUBE: "YouTube" }[platform];
   if (error instanceof TokenExpiredError)
     return `The ${name} login expired. Reconnect the account, then post again.`;
   if (error instanceof PermissionError && (error.code === 10 || error.code === 200))
@@ -35,16 +38,35 @@ export function describePublishError(error: unknown, platform: "INSTAGRAM" | "FA
   return message.slice(0, 500);
 }
 
+interface MediaRow {
+  id: string;
+  kind: "IMAGE" | "VIDEO";
+  mimeType: string;
+  size: number;
+}
+
 async function publishTarget(
-  kind: "POST" | "REEL" | "STORY",
-  caption: string,
+  post: { kind: "POST" | "REEL" | "STORY"; caption: string; trialGraduation: TrialGraduation | null },
   items: PublishItem[],
+  media: MediaRow[],
   target: {
-    platform: "INSTAGRAM" | "FACEBOOK";
+    platform: Platform;
     instagramAccount: Parameters<typeof createInstagramContext>[0] | null;
     facebookPage: { pageId: string; accessToken: string } | null;
+    youtubeChannel: { refreshToken: string } | null;
   }
 ): Promise<PublishResult> {
+  const { kind, caption } = post;
+  if (target.platform === "YOUTUBE") {
+    if (!target.youtubeChannel) throw new Error("The YouTube channel was disconnected.");
+    const video = media.find((item) => item.kind === "VIDEO");
+    if (!video) throw new Error("YouTube needs a video.");
+    return publishToYouTube(
+      { refreshToken: decryptToken(target.youtubeChannel.refreshToken) },
+      { path: mediaFilePath(video.id), mimeType: video.mimeType, size: video.size },
+      caption
+    );
+  }
   if (target.platform === "INSTAGRAM") {
     if (!target.instagramAccount) throw new Error("The Instagram account was disconnected.");
     const context = await createInstagramContext(target.instagramAccount);
@@ -57,7 +79,8 @@ async function publishTarget(
       },
       kind,
       items,
-      caption
+      caption,
+      { trialGraduation: post.trialGraduation }
     );
   }
   if (!target.facebookPage) throw new Error("The Facebook Page was disconnected.");
@@ -77,7 +100,7 @@ export async function publishPost(postId: string) {
     where: { id: postId },
     include: {
       media: { orderBy: { position: "asc" } },
-      targets: { include: { instagramAccount: true, facebookPage: true } },
+      targets: { include: { instagramAccount: true, facebookPage: true, youtubeChannel: true } },
     },
   });
   if (!post) return;
@@ -94,7 +117,7 @@ export async function publishPost(postId: string) {
       continue;
     }
     try {
-      const result = await publishTarget(post.kind, post.caption, items, target);
+      const result = await publishTarget(post, items, post.media, target);
       await prisma.postTarget.update({
         where: { id: target.id },
         data: {
@@ -129,7 +152,7 @@ async function recoverInterrupted(now: Date) {
     select: { id: true },
   });
   for (const { id } of stuck) {
-    // Instagram or Facebook may have published before the cut-off, so the
+    // Instagram, Facebook or YouTube may have published before the cut-off, so the
     // post is not retried automatically.
     await prisma.postTarget.updateMany({
       where: { postId: id, status: "PENDING" },

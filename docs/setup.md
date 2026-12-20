@@ -129,6 +129,7 @@ Optional, for tuning the polling reconciler (defaults are fine to start):
 | `GEMINI_MODEL`, `GEMINI_FALLBACK_MODEL` | `gemini-3.5-flash-lite`, `gemini-2.5-flash-lite` | Models for AI replies. The fallback is used when the first is busy. The API key itself is added in Settings. |
 | `UPLOAD_DIR` | `./uploads` | Where photos and videos for scheduled posts are stored. Instagram and Facebook download them from `/api/media/…`, so `NEXTAUTH_URL` must be a public HTTPS address. Keep it on a volume that both the web app and the worker can reach. |
 | `META_PAGES_CONFIG_ID` | — | For posting to Facebook Pages from a business app that uses Facebook Login for Business: the ID of a login configuration with `pages_show_list`, `pages_read_engagement` and `pages_manage_posts`. Without it, the Page login asks for those permissions directly. |
+| `YOUTUBE_CLIENT_ID`, `YOUTUBE_CLIENT_SECRET` | — | For posting to YouTube: a Google Cloud OAuth web client with the YouTube Data API v3 enabled and `<your address>/api/youtube/callback` as redirect address. Publish the OAuth app; while it is in testing, Google ends each login after 7 days. |
 | `COMMENT_POLL_INTERVAL_MS` | `300000` | How often the worker sweeps for missed comments (5 min). |
 | `COMMENT_POLL_MAX_PER_SWEEP` | `30` | Max new comments each campaign acts on per sweep. Keep it conservative; higher gets closer to Instagram's rate limits. |
 | `COMMENT_POLL_LOOKBACK_HOURS` | `72` | How far back a sweep considers comments. |

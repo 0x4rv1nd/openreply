@@ -1,8 +1,9 @@
-import { describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import { publishToFacebook } from "../lib/publishing/facebook";
 import { instagramContainerParams, publishToInstagram } from "../lib/publishing/instagram";
 import { describePublishError, finalStatus } from "../lib/publishing/scheduler";
 import { validatePost } from "../lib/publishing/validate";
+import { publishToYouTube, youtubeMetadata } from "../lib/publishing/youtube";
 import { PermissionError, TokenExpiredError } from "../lib/meta/client";
 
 vi.mock("../lib/db/client", () => ({ prisma: {} }));
@@ -54,6 +55,15 @@ describe("instagramContainerParams", () => {
       { media_type: "VIDEO", video_url: video(2).url, is_carousel_item: "true" },
     ]);
     expect(container).toEqual({ media_type: "CAROUSEL", caption: "Hi" });
+  });
+
+  it("marks a trial reel and keeps it off the feed", () => {
+    expect(instagramContainerParams("REEL", [video(1)], "Hi", "MANUAL").container).toEqual({
+      media_type: "REELS",
+      video_url: video(1).url,
+      caption: "Hi",
+      trial_params: JSON.stringify({ graduation_strategy: "MANUAL" }),
+    });
   });
 
   it("makes stories without a caption", () => {
@@ -281,6 +291,79 @@ describe("validatePost", () => {
     expect(validatePost({ ...base, caption: "#a ".repeat(31) }, now)).toMatch(/30 hashtags/);
     expect(validatePost({ ...base, scheduledAt: new Date("2026-12-18T09:00:00Z") }, now)).toMatch(/already passed/);
     expect(validatePost({ ...base, scheduledAt: new Date("2027-03-01T00:00:00Z") }, now)).toMatch(/60 days/);
+  });
+});
+
+describe("validatePost for trial reels and YouTube", () => {
+  const now = new Date("2026-12-18T10:00:00Z");
+  const reel = {
+    kind: "REEL" as const,
+    caption: "Hi",
+    media: [{ kind: "VIDEO" as const, width: null, height: null }],
+    instagramTargets: 1,
+    facebookTargets: 0,
+    scheduledAt: now,
+    trialGraduation: "MANUAL" as const,
+  };
+
+  it("accepts a trial reel on Instagram only", () => {
+    expect(validatePost(reel, now)).toBeNull();
+    expect(validatePost({ ...reel, kind: "POST" }, now)).toMatch(/Only reels/);
+    expect(validatePost({ ...reel, instagramTargets: 0, facebookTargets: 1 }, now)).toMatch(/Instagram feature/);
+  });
+
+  it("needs exactly one video for YouTube", () => {
+    const youtube = { ...reel, trialGraduation: null, instagramTargets: 0, youtubeTargets: 1 };
+    expect(validatePost(youtube, now)).toBeNull();
+    const photo = { kind: "IMAGE" as const, width: 1080, height: 1080 };
+    expect(validatePost({ ...youtube, kind: "POST", media: [photo] }, now)).toMatch(/exactly one video/);
+  });
+});
+
+describe("publishToYouTube", () => {
+  beforeEach(() => {
+    vi.stubEnv("YOUTUBE_CLIENT_ID", "client");
+    vi.stubEnv("YOUTUBE_CLIENT_SECRET", "secret");
+    return () => vi.unstubAllEnvs();
+  });
+  const file = { path: "/unused", mimeType: "video/mp4", size: 3 };
+  const reply = (body: unknown, status = 200, headers = {}) =>
+    new Response(JSON.stringify(body), { status, headers });
+
+  it("starts an upload, sends the file and returns the watch link", async () => {
+    const replies = [
+      reply({ access_token: "at" }),
+      reply({}, 200, { location: "https://upload.test/session" }),
+      reply({ id: "vid1" }),
+    ];
+    const urls: string[] = [];
+    const fetchImpl = (async (url: string) => {
+      urls.push(String(url));
+      return replies.shift()!;
+    }) as unknown as typeof fetch;
+    const result = await publishToYouTube({ refreshToken: "rt" }, file, "Title\nText", {
+      fetchImpl,
+      fileBody: () => "abc",
+    });
+    expect(result).toEqual({ externalId: "vid1", permalink: "https://www.youtube.com/watch?v=vid1" });
+    expect(urls[2]).toBe("https://upload.test/session");
+  });
+
+  it("explains the upload limit", async () => {
+    const replies = [
+      reply({ access_token: "at" }),
+      reply({ error: { errors: [{ reason: "quotaExceeded" }] } }, 403),
+    ];
+    const fetchImpl = (async () => replies.shift()!) as unknown as typeof fetch;
+    await expect(
+      publishToYouTube({ refreshToken: "rt" }, file, "Hi", { fetchImpl, fileBody: () => "abc" })
+    ).rejects.toThrow(/upload limit/);
+  });
+
+  it("takes the title from the first line, without angle brackets", () => {
+    const { snippet } = youtubeMetadata("Grow <mint>\nMore text");
+    expect(snippet.title).toBe("Grow mint");
+    expect(youtubeMetadata("word ".repeat(40)).snippet.title.length).toBeLessThanOrEqual(100);
   });
 });
 
