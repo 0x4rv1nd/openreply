@@ -42,7 +42,7 @@ vi.mock("@/lib/instagram/provider", () => ({
 import { Prisma } from "@/app/generated/prisma/client";
 import { GeminiError } from "@/lib/ai/gemini";
 import { MetaApiError } from "@/lib/meta/client";
-import { AI_DISCLOSURE, processAiReply } from "@/lib/queue/ai-reply";
+import { processAiReply } from "@/lib/queue/ai-reply";
 
 const job = {
   instagramAccountId: "ig_1",
@@ -80,12 +80,12 @@ beforeEach(() => {
 });
 
 describe("automatic AI replies", () => {
-  it("answers once and says it is automated on the first reply", async () => {
+  it("answers once with the reply alone, without an automated-reply note", async () => {
     await processAiReply(job);
     expect(m.sendDirectMessage).toHaveBeenCalledOnce();
     expect(m.sendDirectMessage.mock.calls[0][0]).toMatchObject({
       userId: "customer",
-      message: `Yes, we do!\n\n${AI_DISCLOSURE}`,
+      message: "Yes, we do!",
     });
     expect(outcome()).toMatchObject({ status: "SENT" });
   });

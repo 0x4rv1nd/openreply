@@ -28,9 +28,6 @@ const HUMAN_TAKEOVER_MS = 12 * 60 * 60 * 1000;
 const MAX_REPLIES_PER_PERSON_PER_DAY = 10;
 const MAX_REPLIES_PER_WORKSPACE_PER_DAY = 300;
 
-// Meta asks automated chats to say so at the start of a conversation.
-export const AI_DISCLOSURE = "(Automated reply. Our team also reads this chat.)";
-
 const normalize = (text: string) => text.replace(/\s+/g, " ").trim().toLowerCase();
 
 /**
@@ -185,7 +182,7 @@ export async function processAiReply(data: ProcessMessageJob): Promise<void> {
       businessInfo: settings.businessInfo,
       messages: thread,
     });
-    reply = sentToPerson === 0 ? `${draft.reply}\n\n${AI_DISCLOSURE}` : draft.reply;
+    reply = draft.reply;
 
     if (draft.action === "none") return await finish("SKIPPED", "No reply needed");
     if (draft.action === "human")
