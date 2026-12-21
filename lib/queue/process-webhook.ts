@@ -140,6 +140,10 @@ export async function processInstagramWebhook({ payload: incoming, provider, wor
         where: {
           commenterId: event.userId,
           status: "SENT",
+          // Only a comment gets the opening DM with a button. A DM keyword is
+          // answered with the reveal itself (commentId "dm:<mid>"), and a
+          // "reveal:" row is the reveal already sent.
+          NOT: [{ commentId: { startsWith: "dm:" } }, { commentId: { startsWith: "reveal:" } }],
           automation: {
             isActive: true,
             openingDmEnabled: true,

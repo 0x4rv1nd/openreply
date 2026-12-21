@@ -252,9 +252,13 @@ beforeEach(() => {
   // check (keyed on status SENT) and the postback's name lookup. Only the
   // latter should resolve by default, or every comment would look like a
   // duplicate of an already-answered one.
+  // The read fallback's "already answered by DM" check (keyed on a "dm:"
+  // commentId) finds nothing by default either.
   mockPrisma.dmLog.findFirst.mockImplementation(
-    async (args: { where?: { status?: string } } = {}) =>
-      args.where?.status === "SENT" ? null : { commenterName: "commenter_user" }
+    async (args: { where?: { status?: string; commentId?: unknown } } = {}) =>
+      args.where?.status === "SENT" || args.where?.commentId
+        ? null
+        : { commenterName: "commenter_user" }
   );
   mockPrisma.dmLog.upsert.mockResolvedValue({});
   mockPrisma.dmLog.update.mockReset().mockResolvedValue({});
@@ -771,6 +775,58 @@ describe("DM Worker — Full Pipeline", () => {
       "commenter_999",
       "Hey commenter_user! Here is the link: https://example.com"
     );
+  });
+
+  it("should not deliver a read fallback when a DM keyword was already answered with the reveal", async () => {
+    mockPrisma.automation.findMany.mockResolvedValue([]);
+    mockPrisma.automation.findFirst.mockResolvedValue({
+      ...mockAutomation,
+      trackedLinks: [],
+    });
+    mockPrisma.dmLog.findFirst.mockImplementation(
+      async (args: { where?: { commentId?: { startsWith?: string } } } = {}) =>
+        args.where?.commentId?.startsWith === "dm:"
+          ? { id: "dm_answer" }
+          : { commenterName: "commenter_user" }
+    );
+
+    const processor = getProcessor();
+    await processor(
+      createMockPostbackJob({
+        instagramAccountId: "ig_456",
+        userId: "commenter_999",
+        payload: "reveal:auto_789",
+        fallback: true,
+      })
+    );
+
+    expect(mockSendDirectMessage).not.toHaveBeenCalled();
+    expect(mockReserveWorkspaceDMSend).not.toHaveBeenCalled();
+  });
+
+  it("still delivers the reveal on a real button tap after a DM keyword", async () => {
+    mockPrisma.automation.findMany.mockResolvedValue([]);
+    mockPrisma.automation.findFirst.mockResolvedValue({
+      ...mockAutomation,
+      trackedLinks: [],
+    });
+    mockPrisma.dmLog.findFirst.mockImplementation(
+      async (args: { where?: { commentId?: { startsWith?: string } } } = {}) =>
+        args.where?.commentId?.startsWith === "dm:"
+          ? { id: "dm_answer" }
+          : { commenterName: "commenter_user" }
+    );
+
+    const processor = getProcessor();
+    await processor(
+      createMockPostbackJob({
+        instagramAccountId: "ig_456",
+        userId: "commenter_999",
+        payload: "reveal:auto_789",
+      })
+    );
+
+    expect(mockSendDirectMessage).toHaveBeenCalledTimes(1);
   });
 
   it("should not deliver a read fallback when the button tap already sent the reveal", async () => {

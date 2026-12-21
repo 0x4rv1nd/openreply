@@ -1115,6 +1115,18 @@ async function processPostback(job: Job<ProcessPostbackJob>): Promise<void> {
       existingReveal?.dmDeliveryUnconfirmed
     )
       return;
+    // A DM keyword is answered with the reveal itself, not an opening DM, so
+    // reading that answer must not send it a second time.
+    const answeredDm = await prisma.dmLog.findFirst({
+      where: {
+        automationId: automation.id,
+        commenterId: userId,
+        commentId: { startsWith: "dm:" },
+        OR: [{ status: "SENT" }, { dmDeliveryUnconfirmed: true }],
+      },
+      select: { id: true },
+    });
+    if (answeredDm) return;
   }
 
   let accessToken: InstagramContext;
