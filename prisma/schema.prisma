@@ -162,6 +162,8 @@ model InstagramAccount {
   accessToken       String
   tokenExpiresAt    DateTime?
   webhookSubscribed Boolean  @default(false)
+  /// Public reply to comments that match no active campaign. Null sends none.
+  fallbackCommentReply String?
   connectedAt       DateTime @default(now())
   updatedAt         DateTime @updatedAt
 
@@ -285,9 +287,9 @@ model DmLog {
   @@index([status])
 }
 
-// Legacy reconciliation model; currently unwired. Runtime code does not read
-// or write ProcessedComment. Current reconciliation dedup uses owner-reply
-// checks and DmLog guards instead.
+// One row per comment given the account's fallback reply. Written before the
+// reply is sent, so a comment can never be answered twice. Campaign comments use
+// owner-reply checks and DmLog guards instead.
 model ProcessedComment {
   id                 String   @id @default(cuid())
   instagramAccountId String

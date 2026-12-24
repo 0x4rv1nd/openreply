@@ -33,6 +33,7 @@ import {
   getRecentMediaComments,
   getUserMedia,
   MetaApiError,
+  sendCommentReply,
   type InstagramComment,
 } from "@/lib/instagram/provider";
 import {
@@ -64,6 +65,20 @@ function errMessage(error: unknown): string {
     return `Meta ${error.code}: ${error.message}`;
   if (error instanceof Error) return error.message;
   return "Unknown error";
+}
+
+/**
+ * Comments the account owner has already answered. Instagram often omits the
+ * author inside `replies`, but lists the reply itself with its `parent_id`.
+ */
+function ownerAnsweredIds(comments: InstagramComment[], ownerId: string) {
+  const answered = new Set<string>();
+  for (const c of comments) {
+    if (c.parent_id && c.from?.id === ownerId) answered.add(c.parent_id);
+    if ((c.replies?.data ?? []).some((r) => r.from?.id === ownerId))
+      answered.add(c.id);
+  }
+  return answered;
 }
 
 /** One reconciliation pass across every active campaign. */
@@ -114,6 +129,73 @@ export async function reconcileComments(): Promise<void> {
       })
     );
     await recordSweep(automation.workspaceId, stat);
+  }
+
+  await replyToUnmatchedComments(sinceMs);
+}
+
+/**
+ * Posts the account's fallback reply under comments no active campaign matches.
+ * Top-level comments only: a "thanks" under our own reply needs no answer.
+ */
+async function replyToUnmatchedComments(sinceMs: number): Promise<void> {
+  const accounts = await prisma.instagramAccount.findMany({
+    where: { fallbackCommentReply: { not: null } },
+    include: {
+      automations: {
+        where: { isActive: true },
+        select: {
+          postId: true,
+          matchAnyPost: true,
+          matchAnyWord: true,
+          keywords: true,
+          wholeWordMatch: true,
+        },
+      },
+    },
+  });
+
+  for (const account of accounts) {
+    const message = account.fallbackCommentReply?.trim();
+    if (!message) continue;
+    let sent = 0;
+    try {
+      const context = await createInstagramContext(account);
+      const media = await getUserMedia({ context, limit: RECENT_MEDIA_LIMIT });
+      for (const { id: mediaId } of media) {
+        const comments = await getRecentMediaComments({ context, mediaId, sinceMs });
+        const answered = ownerAnsweredIds(comments, account.instagramId);
+        const campaigns = account.automations.filter(
+          (a) => a.matchAnyPost || a.postId === mediaId
+        );
+        for (const c of comments) {
+          if (sent >= MAX_NEW_PER_SWEEP) break;
+          if (c.parent_id || !c.from?.id || c.from.id === account.instagramId)
+            continue;
+          if (answered.has(c.id)) continue;
+          if (
+            campaigns.some(
+              (a) =>
+                a.matchAnyWord ||
+                matchKeywords(c.text ?? "", a.keywords, a.wholeWordMatch).matched
+            )
+          )
+            continue;
+          const claim = await prisma.processedComment.createMany({
+            data: [{ instagramAccountId: account.id, commentId: c.id, source: "POLLING" }],
+            skipDuplicates: true,
+          });
+          if (claim.count === 0) continue;
+          await sendCommentReply({ context, commentId: c.id, message, postId: mediaId });
+          sent += 1;
+        }
+      }
+    } catch (error) {
+      // Stops this account until the next sweep, so a rate limit is not hammered.
+      console.error(`[Comment Fallback] @${account.username}:`, errMessage(error));
+    }
+    if (sent > 0)
+      console.log(`[Comment Fallback] @${account.username}: ${sent} replied`);
   }
 }
 
@@ -206,6 +288,8 @@ async function sweepCampaign({
       continue;
     }
 
+    const answered = ownerAnsweredIds(comments, account.instagramId);
+
     // Keep only comments that (a) aren't the account's own, (b) match the
     // keyword, and (c) have no reply from the account owner yet.
     const needsAction = comments.filter((c) => {
@@ -222,10 +306,7 @@ async function sweepCampaign({
       if (!matched) return false;
       stat.matched += 1;
 
-      const ownerReplied = (c.replies?.data ?? []).some(
-        (r) => r.from?.id === account.instagramId
-      );
-      if (ownerReplied) {
+      if (answered.has(c.id)) {
         stat.alreadyReplied += 1;
         return false;
       }

@@ -7,15 +7,18 @@
 
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-const { mockPrisma, queueAdd, readComments } = vi.hoisted(() => ({
+const { mockPrisma, queueAdd, readComments, reply } = vi.hoisted(() => ({
   mockPrisma: {
     $queryRaw: vi.fn(),
     automation: { findMany: vi.fn() },
     dmLog: { findMany: vi.fn() },
     operationalEvent: { create: vi.fn() },
+    instagramAccount: { findMany: vi.fn(async (): Promise<unknown[]> => []) },
+    processedComment: { createMany: vi.fn() },
   },
   queueAdd: vi.fn(),
   readComments: vi.fn(),
+  reply: vi.fn(),
 }));
 vi.mock("@/lib/queue/client", () => ({
   getDMQueue: () => ({ add: queueAdd }),
@@ -27,6 +30,8 @@ vi.mock("@/lib/instagram/provider", async (importOriginal) => ({
     accessToken: "local-test",
   }),
   getRecentMediaComments: readComments,
+  getUserMedia: async () => [{ id: "media" }],
+  sendCommentReply: reply,
 }));
 
 vi.mock("@/lib/db/client", () => ({ prisma: mockPrisma }));
@@ -135,4 +140,70 @@ describe("comment polling does not recreate unsafe sends", () => {
         expect(data.commentId).toBe("new");
     },
   );
+});
+
+const at = new Date().toISOString();
+const comment = (id: string, text: string, from = "reader", parent_id?: string) => ({
+  id, text, from: { id: from }, timestamp: at, parent_id,
+});
+
+describe("replies already posted by the owner", () => {
+  it("skips a comment answered by hand, seen only through parent_id", async () => {
+    queueAdd.mockReset();
+    mockPrisma.$queryRaw.mockResolvedValue([]);
+    mockPrisma.dmLog.findMany.mockResolvedValue([]);
+    readComments.mockResolvedValue([
+      comment("answered", "AI"),
+      comment("manual", "visit our site", "owner", "answered"),
+      comment("open", "AI"),
+    ]);
+    await reconcileComments();
+    expect(queueAdd.mock.calls.map(([, d]) => d.commentId)).toEqual(["open"]);
+  });
+});
+
+describe("fallback comment reply", () => {
+  beforeEach(() => {
+    reply.mockReset();
+    mockPrisma.automation.findMany.mockResolvedValue([]);
+    mockPrisma.processedComment.createMany.mockReset().mockResolvedValue({ count: 1 });
+    mockPrisma.instagramAccount.findMany.mockResolvedValue([
+      {
+        id: "row", instagramId: "owner", username: "shop",
+        fallbackCommentReply: "Click the link in our bio",
+        automations: [
+          { postId: null, matchAnyPost: true, matchAnyWord: false, keywords: ["SHOP"], wholeWordMatch: true },
+          { postId: "other", matchAnyPost: false, matchAnyWord: true, keywords: [], wholeWordMatch: true },
+        ],
+      },
+    ]);
+  });
+
+  it("answers only new top-level comments that match no campaign", async () => {
+    readComments.mockResolvedValue([
+      comment("plain", "Useful!"),
+      comment("keyword", "Shop"),
+      comment("own", "New post", "owner"),
+      comment("nested", "thanks", "reader", "x"),
+      comment("done", "Nice"),
+      comment("manual", "Thank you", "owner", "done"),
+    ]);
+    await reconcileComments();
+    expect(reply.mock.calls.map(([a]) => a.commentId)).toEqual(["plain"]);
+    expect(reply.mock.calls[0][0].message).toBe("Click the link in our bio");
+  });
+
+  it("never answers the same comment twice", async () => {
+    mockPrisma.processedComment.createMany.mockResolvedValue({ count: 0 });
+    readComments.mockResolvedValue([comment("plain", "Useful!")]);
+    await reconcileComments();
+    expect(reply).not.toHaveBeenCalled();
+  });
+
+  it("stops the sweep when Instagram refuses a reply", async () => {
+    reply.mockRejectedValue(new Error("limit"));
+    readComments.mockResolvedValue([comment("a", "Nice"), comment("b", "Wow")]);
+    await reconcileComments();
+    expect(reply).toHaveBeenCalledOnce();
+  });
 });

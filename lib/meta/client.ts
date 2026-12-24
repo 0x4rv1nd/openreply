@@ -111,6 +111,8 @@ export interface InstagramComment {
     username?: string;
   };
   timestamp: string;
+  // Set when this is itself a reply. The comments edge can list replies too.
+  parent_id?: string;
   // Present when the comments query asks for replies{from}. Used to tell whether
   // the account owner has already replied to this comment.
   replies?: {
@@ -543,7 +545,7 @@ export async function getRecentMediaComments(
   const results: InstagramComment[] = [];
 
   const first = new URL(`${instagramGraphBase(auth)}/${mediaId}/comments`);
-  first.searchParams.set("fields", "id,text,timestamp,from,replies{from}");
+  first.searchParams.set("fields", "id,text,timestamp,from,parent_id,replies{from}");
   first.searchParams.set("order", "reverse_chronological");
   first.searchParams.set("limit", "50");
   first.searchParams.set("access_token", accessToken);
