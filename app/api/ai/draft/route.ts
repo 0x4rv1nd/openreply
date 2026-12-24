@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
+import { aiDisabledUsernames, isAiDisabledFor } from "@/lib/ai/disabled-accounts";
 import { GeminiError } from "@/lib/ai/gemini";
 import { draftReply, type ReplyMessage } from "@/lib/ai/reply";
 import { getCurrentWorkspaceId } from "@/lib/auth";
@@ -39,11 +40,17 @@ export async function POST(request: Request) {
   if (settings.mode === "OFF" && "conversationId" in body)
     return fail("AI replies are turned off in Settings.", 400);
 
-  const account = await getWorkspaceInstagramAccount(
-    workspaceId,
-    "conversationId" in body ? body.instagramAccountId : null
-  );
+  // The Settings preview speaks for an account the AI is allowed to answer from.
+  const account =
+    "conversationId" in body
+      ? await getWorkspaceInstagramAccount(workspaceId, body.instagramAccountId)
+      : await prisma.instagramAccount.findFirst({
+          where: { workspaceId, username: { notIn: aiDisabledUsernames() } },
+          orderBy: { connectedAt: "desc" },
+        });
   if (!account) return fail("Instagram account not connected.", 400);
+  if (isAiDisabledFor(account.username))
+    return fail("AI replies are turned off for this account.", 400);
 
   try {
     let messages: ReplyMessage[];

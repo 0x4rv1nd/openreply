@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const m = vi.hoisted(() => ({
   prisma: {
@@ -79,6 +79,8 @@ beforeEach(() => {
   m.reserve.mockResolvedValue({ allowed: true, periodStart: new Date() });
 });
 
+afterEach(() => vi.unstubAllEnvs());
+
 describe("automatic AI replies", () => {
   it("answers once with the reply alone, without an automated-reply note", async () => {
     await processAiReply(job);
@@ -96,6 +98,16 @@ describe("automatic AI replies", () => {
     expect(m.prisma.aiReply.create).not.toHaveBeenCalled();
     expect(m.sendDirectMessage).not.toHaveBeenCalled();
   });
+
+  it.each([["towers", 0], ["@Towers , other", 0], ["other", 1]])(
+    "respects disabled accounts: %s",
+    async (list, sends) => {
+      vi.stubEnv("AI_REPLIES_DISABLED_ACCOUNTS", list);
+      await processAiReply(job);
+      expect(m.prisma.aiReply.create).toHaveBeenCalledTimes(sends);
+      expect(m.sendDirectMessage).toHaveBeenCalledTimes(sends);
+    }
+  );
 
   it("never answers the same message twice", async () => {
     const Known = Prisma.PrismaClientKnownRequestError as unknown as new (code: string) => Error;

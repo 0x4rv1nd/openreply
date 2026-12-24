@@ -1,3 +1,4 @@
+import { isAiDisabledFor } from "@/lib/ai/disabled-accounts";
 import { Prisma, type AiReplyStatus } from "@/app/generated/prisma/client";
 import { GeminiError } from "@/lib/ai/gemini";
 import { draftReply } from "@/lib/ai/reply";
@@ -59,6 +60,7 @@ export async function processAiReply(data: ProcessMessageJob): Promise<void> {
     },
   });
   if (!account || !hasInstagramCredentials(account)) return;
+  if (isAiDisabledFor(account.username)) return;
 
   const { workspaceId } = account;
   const settings = await prisma.aiSettings.findUnique({ where: { workspaceId } });
