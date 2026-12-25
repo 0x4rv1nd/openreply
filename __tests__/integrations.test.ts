@@ -1,15 +1,16 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const state = vi.hoisted(() => ({
   keys: { findUnique: vi.fn(), update: vi.fn(), create: vi.fn(), findMany: vi.fn(), updateMany: vi.fn() },
   campaigns: { findFirst: vi.fn(), findMany: vi.fn() },
-  dmLogs: { findMany: vi.fn() }, aiReplies: { findMany: vi.fn() }, accounts: { findMany: vi.fn(), findFirst: vi.fn() }, insights: vi.fn(),
+  dmLogs: { findMany: vi.fn() }, aiReplies: { findMany: vi.fn() }, accounts: { findMany: vi.fn(), findFirst: vi.fn() }, insights: vi.fn(), pages: { findMany: vi.fn() },
   context: vi.fn(), eval: vi.fn(),
 }));
-vi.mock("@/lib/db/client", () => ({ prisma: { serviceKey: state.keys, automation: state.campaigns, dmLog: state.dmLogs, aiReply: state.aiReplies, instagramAccount: state.accounts } }));
+vi.mock("@/lib/db/client", () => ({ prisma: { serviceKey: state.keys, automation: state.campaigns, dmLog: state.dmLogs, aiReply: state.aiReplies, instagramAccount: state.accounts, facebookPage: state.pages } }));
 vi.mock("@/lib/workspace-access", () => ({ getCurrentWorkspaceContext: state.context, canManageWorkspace: (role: string) => ["OWNER", "ADMIN"].includes(role) }));
 vi.mock("ioredis", () => ({ default: class { status = "ready"; eval = state.eval; listenerCount() { return 1; } } }));
 
+vi.mock("@/lib/meta/oauth", () => ({ decryptToken: (value: string) => value }));
 vi.mock("@/lib/instagram/provider", () => ({
   createInstagramContext: async () => ({}),
   getUserInfo: async () => ({ followers_count: 55 }),
@@ -282,5 +283,56 @@ describe("keys limited to chosen accounts", () => {
     expect(state.keys.updateMany.mock.calls[0][0]).toEqual({ where: { id: "key", workspaceId: "workspace", revokedAt: null }, data: { instagramAccountIds: ["a1"] } });
     state.context.mockResolvedValue({ workspaceId: "workspace", role: "MEMBER" });
     expect((await updateKey(send("PATCH", { instagramAccountIds: ["a1"] }))).status).toBe(403);
+  });
+});
+
+describe("competitor reels", () => {
+  const reader = { workspaceId: "workspace", keyId: "key", scopes: ["insights:read"] };
+  const calls: URL[] = [];
+  beforeEach(() => {
+    calls.length = 0;
+    state.pages.findMany.mockResolvedValue([{ pageId: "page", accessToken: "page-token" }]);
+    vi.stubGlobal("fetch", vi.fn(async (input: URL) => {
+      const url = new URL(input);
+      calls.push(url);
+      const fields = url.searchParams.get("fields") ?? "";
+      if (url.pathname.endsWith("/page")) return Response.json({ instagram_business_account: { id: "ig" } });
+      if (fields.includes("(private)")) return Response.json({ error: { code: 110, error_subcode: 2207013, message: "no user" } }, { status: 400 });
+      if (fields.includes("(denied)")) return Response.json({ error: { code: 10, message: "no permission" } }, { status: 400 });
+      return Response.json({ business_discovery: { username: "rival", followers_count: 900, media_count: 3, media: { data: [
+        { timestamp: "2026-12-20", permalink: "https://ig/c1", caption: "Hook", media_product_type: "REELS", view_count: 5000, like_count: 40, comments_count: 3 },
+        { timestamp: "2026-12-19", media_product_type: "FEED", like_count: 9 },
+        { timestamp: "2026-12-18", media_product_type: "REELS" },
+      ] } } });
+    }));
+  });
+  afterEach(() => vi.unstubAllGlobals());
+
+  it("returns public reel numbers, cached, without failing on one bad account", async () => {
+    const reports = await callTool(reader, "competitor_reels", { accounts: ["@Rival", "private", "denied"], limit: 1 });
+    expect(reports).toMatchObject([
+      { account: "rival", followers: 900, reels: [{ permalink: "https://ig/c1", views: 5000, likes: 40, comments: 3 }] },
+      { account: "private", error: expect.stringContaining("business and creator") },
+      { account: "denied", error: expect.stringContaining("instagram_manage_insights") },
+    ]);
+    expect(calls.every((url) => !url.search.includes("page-token"))).toBe(true);
+    const before = calls.length;
+    const again = await callTool(reader, "competitor_reels", { accounts: ["rival"] }) as { reels: unknown[] }[];
+    expect(again[0].reels).toHaveLength(2);
+    expect(calls).toHaveLength(before);
+  });
+
+  it("needs insights:read and refuses names that would add Graph fields", async () => {
+    await expect(callTool(context, "competitor_reels", { accounts: ["rival"] })).rejects.toMatchObject({ status: 403 });
+    for (const accounts of [["a){id}"], ["a b"], [], Array(11).fill("a")])
+      await expect(callTool(reader, "competitor_reels", { accounts })).rejects.toMatchObject({ status: 400 });
+    expect(calls).toHaveLength(0);
+  });
+
+  it("explains when no linked Facebook Page is connected", async () => {
+    state.pages.findMany.mockResolvedValue([]);
+    expect(await callTool(reader, "competitor_reels", { accounts: ["nopage"] })).toMatchObject([
+      { account: "nopage", error: expect.stringContaining("Facebook Page") },
+    ]);
   });
 });

@@ -55,9 +55,18 @@ With scope `insights:read`:
 - `list_reel_insights` with optional `{ "account", "limit" }` (up to 50 reels per
   account, default 25): live metrics per reel, newest first, refreshed at most
   every 5 minutes.
+- `competitor_reels` with `{ "accounts": ["name"], "limit" }` (1 to 10 usernames):
+  followers, and public views, likes and comments for the reels among each
+  account's latest 50 posts, refreshed at most every 15 minutes. It reads only
+  public business and creator accounts. It uses Meta's Business Discovery, which
+  needs Facebook Login: connect a Facebook Page that has an Instagram account
+  linked, with `instagram_basic`, `instagram_manage_insights` and
+  `pages_read_engagement` in the `META_PAGES_CONFIG_ID` login configuration
+  (plus `ads_read` if the Page role comes from a business portfolio). Connect the
+  Page again after adding a permission.
 
 A key can be limited to chosen Instagram accounts (`instagramAccountIds`), which
-applies to every tool. The API & MCP page always sets it, and can change the
+applies to every tool except `competitor_reels`, which reads public data. The API & MCP page always sets it, and can change the
 accounts of an existing key. A key with no list reads the whole workspace.
 
 `since` is an ISO date-time. Both tools are read-only and workspace-scoped.
