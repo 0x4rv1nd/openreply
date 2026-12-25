@@ -50,6 +50,16 @@ customers wrote):
 - `list_ai_replies` with optional `{ "since", "status", "limit" }`: messages the
   AI replier considered, its reply, and why it sent or held it.
 
+With scope `insights:read`:
+
+- `list_reel_insights` with optional `{ "account", "limit" }` (up to 50 reels per
+  account, default 25): live metrics per reel, newest first, refreshed at most
+  every 5 minutes.
+
+A key can be limited to chosen Instagram accounts (`instagramAccountIds`), which
+applies to every tool. The API & MCP page always sets it, and can change the
+accounts of an existing key. A key with no list reads the whole workspace.
+
 `since` is an ISO date-time. Both tools are read-only and workspace-scoped.
 
 Example safe verification: ask your client to list campaigns, then read one

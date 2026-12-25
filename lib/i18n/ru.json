@@ -126,8 +126,6 @@
   "Could not write a draft. Please try again.": "Не удалось написать черновик. Попробуйте ещё раз.",
   "Create Campaign": "Создать кампанию",
   "Create a profile in Zernio, then refresh this page.": "Создайте профиль в Zernio и обновите эту страницу.",
-  "Create a read-only workspace key for {days} days? Anyone with this key can read your campaigns, DM logs and AI replies, including customers' messages.": "Создать ключ рабочего пространства только для чтения на {days} дн.? Любой, у кого есть этот ключ, сможет читать ваши кампании, журналы сообщений и ответы ИИ, включая сообщения клиентов.",
-  "Create a read-only workspace key for {days} days? Anyone with this key can read your campaigns.": "Создать ключ рабочего пространства только для чтения на {days} дн.? Любой, у кого есть этот ключ, сможет читать ваши кампании.",
   "Create key for {days} days": "Создать ключ на {days} дн.",
   "Create your first comment-to-DM campaign to turn a post or reel into a measurable conversation flow.": "Создайте первую кампанию «комментарий → директ», чтобы превратить пост или Reels в измеримую воронку.",
   "Created": "Создана",
@@ -574,5 +572,10 @@
   "{name} Campaign Report": "Отчёт по кампании «{name}»",
   "{type} post": "Пост {type}",
   "”": "»",
-  "← Campaigns": "← Кампании"
+  "← Campaigns": "← Кампании",
+  "Create a read-only key for {accounts}, valid {days} days? Anyone with this key can read their campaigns, DM logs and AI replies, including customers' messages.": "Создать ключ только для чтения для {accounts} на {days} дн.? Любой, у кого он есть, сможет читать кампании, журналы сообщений и ответы ИИ, включая сообщения клиентов.",
+  "Create a read-only key for {accounts}, valid {days} days? Anyone with this key can read their campaigns.": "Создать ключ только для чтения для {accounts} на {days} дн.? Любой, у кого он есть, сможет читать кампании.",
+  "Instagram accounts this key can read": "Аккаунты Instagram, доступные этому ключу",
+  "Also allow reading reel insights (insights:read).": "Также разрешить чтение статистики Reels (insights:read).",
+  "All accounts in the workspace": "Все аккаунты рабочего пространства"
 }

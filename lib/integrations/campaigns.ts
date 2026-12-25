@@ -1,7 +1,7 @@
 import { prisma } from "@/lib/db/client";
 import { TRACKED_LINK_ORDER } from "@/lib/tracking/link-order";
 import { ApiError } from "./http";
-import { requireScope, type ServiceContext } from "./auth";
+import { accountFilter, requireScope, type ServiceContext } from "./auth";
 
 const summarySelect = {
   id: true, name: true, goal: true, instagramAccountId: true, isActive: true,
@@ -12,7 +12,7 @@ const summarySelect = {
 export async function listCampaigns(context: ServiceContext) {
   requireScope(context, "campaigns:read");
   return prisma.automation.findMany({
-    where: { workspaceId: context.workspaceId }, select: summarySelect,
+    where: { workspaceId: context.workspaceId, ...accountFilter(context) }, select: summarySelect,
     orderBy: [{ createdAt: "desc" }, { id: "asc" }], take: 100,
   });
 }
@@ -20,7 +20,7 @@ export async function listCampaigns(context: ServiceContext) {
 export async function getCampaign(context: ServiceContext, id: string) {
   requireScope(context, "campaigns:read");
   const campaign = await prisma.automation.findFirst({
-    where: { id, workspaceId: context.workspaceId },
+    where: { id, workspaceId: context.workspaceId, ...accountFilter(context) },
     select: {
       ...summarySelect, wholeWordMatch: true, dmTriggerEnabled: true,
       openingDmEnabled: true, openingDmMessage: true, openingDmButtonLabel: true,

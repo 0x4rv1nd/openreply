@@ -3,18 +3,29 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 const state = vi.hoisted(() => ({
   keys: { findUnique: vi.fn(), update: vi.fn(), create: vi.fn(), findMany: vi.fn(), updateMany: vi.fn() },
   campaigns: { findFirst: vi.fn(), findMany: vi.fn() },
-  dmLogs: { findMany: vi.fn() }, aiReplies: { findMany: vi.fn() }, accounts: { findMany: vi.fn() },
+  dmLogs: { findMany: vi.fn() }, aiReplies: { findMany: vi.fn() }, accounts: { findMany: vi.fn(), findFirst: vi.fn() }, insights: vi.fn(),
   context: vi.fn(), eval: vi.fn(),
 }));
 vi.mock("@/lib/db/client", () => ({ prisma: { serviceKey: state.keys, automation: state.campaigns, dmLog: state.dmLogs, aiReply: state.aiReplies, instagramAccount: state.accounts } }));
 vi.mock("@/lib/workspace-access", () => ({ getCurrentWorkspaceContext: state.context, canManageWorkspace: (role: string) => ["OWNER", "ADMIN"].includes(role) }));
 vi.mock("ioredis", () => ({ default: class { status = "ready"; eval = state.eval; listenerCount() { return 1; } } }));
 
+vi.mock("@/lib/instagram/provider", () => ({
+  createInstagramContext: async () => ({}),
+  getUserInfo: async () => ({ followers_count: 55 }),
+  getAllUserMedia: async () => [
+    { id: "r1", media_product_type: "REELS", timestamp: "2026-12-23", permalink: "https://ig/r1", caption: "One" },
+    { id: "p1", media_product_type: "FEED", timestamp: "2026-12-22" },
+    { id: "r2", media_product_type: "REELS", timestamp: "2026-12-21", permalink: "https://ig/r2" },
+  ],
+  getMediaInsights: state.insights,
+}));
+
 import { authenticateService, hashServiceToken, newServiceToken } from "../lib/integrations/auth";
 import { checkOrigin, readJson } from "../lib/integrations/http";
 import { getCampaign } from "../lib/integrations/campaigns";
 import { callTool, listTools } from "../lib/integrations/mcp";
-import { GET as listKeys, POST as createKey, DELETE as revokeKey } from "../app/api/integrations/keys/route";
+import { GET as listKeys, POST as createKey, PATCH as updateKey, DELETE as revokeKey } from "../app/api/integrations/keys/route";
 import { POST as mcp } from "../app/api/mcp/route";
 import { GET as rest } from "../app/api/v1/campaigns/route";
 
@@ -206,5 +217,70 @@ describe("message tools", () => {
     const response = await createKey(new Request("https://example.test/api/integrations/keys", { method: "POST", headers: { "content-type": "application/json", origin: "https://example.test" }, body: JSON.stringify({ name: "Reader", scopes: ["campaigns:read", "messages:read"] }) }));
     expect(response.status).toBe(201);
     expect(state.keys.create.mock.calls[0][0].data.scopes).toEqual(["campaigns:read", "messages:read"]);
+  });
+});
+
+describe("keys limited to chosen accounts", () => {
+  const reader = { workspaceId: "workspace", keyId: "key", scopes: ["campaigns:read", "messages:read", "insights:read"], instagramAccountIds: ["a1"] };
+  const only = { instagramAccountId: { in: ["a1"] } };
+  const send = (method: string, body: object) => new Request("https://example.test/api/integrations/keys?id=key", { method, headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
+
+  it("carries the limit from the key", async () => {
+    state.keys.findUnique.mockResolvedValue({ ...key, scopes: reader.scopes, instagramAccountIds: ["a1"] });
+    expect(await authenticateService(request({}))).toEqual(reader);
+    state.keys.findUnique.mockResolvedValue({ ...key, instagramAccountIds: [] });
+    expect(await authenticateService(request({}))).toEqual(context);
+  });
+
+  it("limits every campaign and message query", async () => {
+    state.campaigns.findMany.mockResolvedValue([]);
+    state.campaigns.findFirst.mockResolvedValue(null);
+    state.dmLogs.findMany.mockResolvedValue([]);
+    state.aiReplies.findMany.mockResolvedValue([]);
+    state.accounts.findMany.mockResolvedValue([]);
+    await callTool(reader, "list_campaigns", {});
+    await expect(callTool(reader, "get_campaign", { id: "c" })).rejects.toMatchObject({ status: 404 });
+    await expect(callTool(reader, "get_campaign_stats", { id: "c" })).rejects.toMatchObject({ status: 404 });
+    await callTool(reader, "list_dm_logs", {});
+    await callTool(reader, "list_ai_replies", {});
+    for (const mock of [state.campaigns.findMany, state.campaigns.findFirst, state.dmLogs.findMany, state.aiReplies.findMany])
+      for (const [query] of mock.mock.calls) expect(query.where).toMatchObject(only);
+  });
+
+  it("returns live reel insights, cached, without failing on one bad reel", async () => {
+    await expect(callTool(context, "list_reel_insights", {})).rejects.toMatchObject({ status: 403 });
+    state.accounts.findMany.mockResolvedValue([{ id: "a1", username: "shop" }]);
+    state.accounts.findFirst.mockResolvedValue({ id: "a1", username: "shop", accessToken: "secret" });
+    state.insights.mockImplementation(async ({ mediaId }: { mediaId: string }) => {
+      if (mediaId === "r2") throw new Error("too few viewers");
+      return { views: 300, reach: 200, saved: 5, shares: 1, ig_reels_avg_watch_time: 23049 };
+    });
+    const reports = await callTool(reader, "list_reel_insights", { account: "@Shop" });
+    expect(state.accounts.findMany.mock.calls[0][0].where).toEqual({ workspaceId: "workspace", id: { in: ["a1"] }, username: "shop" });
+    expect(reports).toMatchObject([{ account: "shop", followers: 55, reels: [
+      { permalink: "https://ig/r1", metrics: { views: 300, saves: 5, avgWatchSeconds: 23, savesPerReachPercent: 2.5, skipRatePercent: null } },
+      { permalink: "https://ig/r2", metrics: null },
+    ] }]);
+    expect(JSON.stringify(reports)).not.toContain("secret");
+    await callTool(reader, "list_reel_insights", { limit: 1 });
+    expect(state.insights).toHaveBeenCalledTimes(2);
+    state.accounts.findMany.mockResolvedValue([]);
+    await expect(callTool(reader, "list_reel_insights", { account: "other" })).rejects.toMatchObject({ status: 404 });
+  });
+
+  it("accepts only accounts of the workspace, and never an empty list", async () => {
+    state.accounts.findMany.mockResolvedValue([{ id: "a1" }]);
+    const body = { name: "Friend", scopes: ["insights:read"], instagramAccountIds: ["a1"] };
+    expect((await createKey(send("POST", body))).status).toBe(201);
+    expect(state.keys.create.mock.calls[0][0].data.instagramAccountIds).toEqual(["a1"]);
+    expect((await createKey(send("POST", { ...body, instagramAccountIds: ["a1", "foreign"] }))).status).toBe(404);
+    expect((await createKey(send("POST", { ...body, instagramAccountIds: [] }))).status).toBe(400);
+    expect((await updateKey(send("PATCH", { instagramAccountIds: [] }))).status).toBe(400);
+    expect((await updateKey(send("PATCH", { instagramAccountIds: ["foreign", "a1"] }))).status).toBe(404);
+    expect(state.keys.updateMany).not.toHaveBeenCalled();
+    expect((await updateKey(send("PATCH", { instagramAccountIds: ["a1"] }))).status).toBe(200);
+    expect(state.keys.updateMany.mock.calls[0][0]).toEqual({ where: { id: "key", workspaceId: "workspace", revokedAt: null }, data: { instagramAccountIds: ["a1"] } });
+    state.context.mockResolvedValue({ workspaceId: "workspace", role: "MEMBER" });
+    expect((await updateKey(send("PATCH", { instagramAccountIds: ["a1"] }))).status).toBe(403);
   });
 });

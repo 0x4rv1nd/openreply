@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { prisma } from "@/lib/db/client";
 import { ApiError } from "./http";
-import { requireScope, type ServiceContext } from "./auth";
+import { accountFilter, requireScope, type ServiceContext } from "./auth";
 
 const filters = z.object({
   since: z.string().datetime({ offset: true }).optional(),
@@ -30,6 +30,7 @@ export async function listDmLogs(context: ServiceContext, args: unknown) {
   return prisma.dmLog.findMany({
     where: {
       workspaceId: context.workspaceId,
+      ...accountFilter(context),
       ...(campaignId ? { automationId: campaignId } : {}),
       ...(since ? { createdAt: { gte: new Date(since) } } : {}),
       ...(status ? { status: statusFilter(status, dmStatuses) } : {}),
@@ -55,6 +56,7 @@ export async function listAiReplies(context: ServiceContext, args: unknown) {
   const rows = await prisma.aiReply.findMany({
     where: {
       workspaceId: context.workspaceId,
+      ...accountFilter(context),
       ...(since ? { createdAt: { gte: new Date(since) } } : {}),
       ...(status ? { status: statusFilter(status, aiStatuses) } : {}),
     },

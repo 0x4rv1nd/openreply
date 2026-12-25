@@ -116,6 +116,8 @@ model ServiceKey {
   name        String
   tokenHash   String    @unique
   scopes      String[]
+  /// Accounts the key may read. Empty means every account in the workspace.
+  instagramAccountIds String[] @default([])
   expiresAt   DateTime
   revokedAt   DateTime?
   createdAt   DateTime  @default(now())

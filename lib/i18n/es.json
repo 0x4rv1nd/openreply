@@ -126,8 +126,6 @@
   "Could not write a draft. Please try again.": "No se pudo escribir un borrador. Inténtalo de nuevo.",
   "Create Campaign": "Crear campaña",
   "Create a profile in Zernio, then refresh this page.": "Crea un perfil en Zernio y luego recarga esta página.",
-  "Create a read-only workspace key for {days} days? Anyone with this key can read your campaigns, DM logs and AI replies, including customers' messages.": "¿Crear una clave de solo lectura del espacio de trabajo por {days} días? Cualquiera con esta clave puede leer tus campañas, registros de DMs y respuestas de la IA, incluidos los mensajes de clientes.",
-  "Create a read-only workspace key for {days} days? Anyone with this key can read your campaigns.": "¿Crear una clave de solo lectura del espacio de trabajo para {days} días? Cualquiera que tenga esta clave podrá leer tus campañas.",
   "Create key for {days} days": "Crear clave para {days} días",
   "Create your first comment-to-DM campaign to turn a post or reel into a measurable conversation flow.": "Crea tu primera campaña comentario→DM para convertir una publicación o reel en un flujo de conversación medible.",
   "Created": "Creada",
@@ -574,5 +572,10 @@
   "{name} Campaign Report": "Informe de la campaña {name}",
   "{type} post": "Publicación {type}",
   "”": "”",
-  "← Campaigns": "← Campañas"
+  "← Campaigns": "← Campañas",
+  "Create a read-only key for {accounts}, valid {days} days? Anyone with this key can read their campaigns, DM logs and AI replies, including customers' messages.": "¿Crear una clave de solo lectura para {accounts}, válida {days} días? Quien la tenga podrá leer sus campañas, registros de DMs y respuestas de la IA, incluidos los mensajes de los clientes.",
+  "Create a read-only key for {accounts}, valid {days} days? Anyone with this key can read their campaigns.": "¿Crear una clave de solo lectura para {accounts}, válida {days} días? Quien la tenga podrá leer sus campañas.",
+  "Instagram accounts this key can read": "Cuentas de Instagram que esta clave puede leer",
+  "Also allow reading reel insights (insights:read).": "Permitir también leer estadísticas de los reels (insights:read).",
+  "All accounts in the workspace": "Todas las cuentas del espacio de trabajo"
 }
