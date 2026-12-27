@@ -19,7 +19,9 @@ import {
   hasInstagramCredentials,
   sendDirectMessage,
 } from "@/lib/instagram/provider";
+import { getUserUsername } from "@/lib/meta/client";
 import { decryptToken } from "@/lib/meta/oauth";
+import { isTelegramConfigured, sendHumanAlert } from "@/lib/ops/telegram";
 import type { ProcessMessageJob } from "./client";
 
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -87,6 +89,23 @@ export async function processAiReply(data: ProcessMessageJob): Promise<void> {
     throw error;
   }
 
+  let username: string | null = null;
+  const findUsername = async () => {
+    if (username) return username;
+    try {
+      const known = await prisma.dmLog.findFirst({
+        where: { instagramAccountId: account.id, commenterId: senderId, commenterName: { not: null } },
+        orderBy: { createdAt: "desc" },
+        select: { commenterName: true },
+      });
+      if (known?.commenterName) return known.commenterName;
+      const context = await createInstagramContext(account, `ai:${messageId}`);
+      return context.provider === "META" ? await getUserUsername(context, senderId) : null;
+    } catch {
+      return null;
+    }
+  };
+
   const finish = async (
     status: AiReplyStatus,
     reason: string | null,
@@ -96,6 +115,14 @@ export async function processAiReply(data: ProcessMessageJob): Promise<void> {
       where: { id: messageId },
       data: { status, reason, ...(replyText ? { replyText } : {}) },
     });
+    if ((status === "NEEDS_HUMAN" || status === "FAILED") && isTelegramConfigured())
+      await sendHumanAlert({
+        account: account.username,
+        username: await findUsername(),
+        message: messageText,
+        reason,
+        draft: replyText,
+      });
   };
 
   let reply: string;
@@ -121,6 +148,8 @@ export async function processAiReply(data: ProcessMessageJob): Promise<void> {
     // Without the thread we cannot tell whether the team already answered.
     if (!conversation)
       return await finish("NEEDS_HUMAN", "Could not read the conversation");
+    username =
+      conversation.participants?.data?.find((p) => p.id === senderId)?.username ?? null;
 
     const thread = (
       await getConversationMessages({ context, conversationId: conversation.id })

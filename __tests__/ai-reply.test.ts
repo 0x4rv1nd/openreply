@@ -6,7 +6,7 @@ const m = vi.hoisted(() => ({
     aiSettings: { findUnique: vi.fn() },
     aiReply: { create: vi.fn(), update: vi.fn(), delete: vi.fn(), count: vi.fn(), findMany: vi.fn() },
     automation: { findMany: vi.fn() },
-    dmLog: { findMany: vi.fn() },
+    dmLog: { findMany: vi.fn(), findFirst: vi.fn() },
   },
   getConversations: vi.fn(),
   getConversationMessages: vi.fn(),
@@ -81,7 +81,10 @@ beforeEach(() => {
   m.reserve.mockResolvedValue({ allowed: true, periodStart: new Date() });
 });
 
-afterEach(() => vi.unstubAllEnvs());
+afterEach(() => {
+  vi.unstubAllEnvs();
+  vi.unstubAllGlobals();
+});
 
 describe("automatic AI replies", () => {
   it("answers once with the reply alone, without an automated-reply note", async () => {
@@ -191,5 +194,58 @@ describe("automatic AI replies", () => {
     await processAiReply(job);
     expect(m.release).toHaveBeenCalledOnce();
     expect(m.prisma.aiReply.delete).not.toHaveBeenCalled();
+  });
+});
+
+describe("Telegram alerts", () => {
+  const fetchMock = vi.fn();
+  const alertText = () => JSON.parse(fetchMock.mock.calls[0][1].body).text as string;
+
+  beforeEach(() => {
+    vi.stubGlobal("fetch", fetchMock);
+    fetchMock.mockResolvedValue({ ok: true });
+    vi.stubEnv("TELEGRAM_BOT_TOKEN", "123:secret");
+    vi.stubEnv("TELEGRAM_CHAT_ID", "42");
+    m.getConversations.mockResolvedValue([
+      { id: "c1", participants: { data: [{ id: "ig_1", username: "towers" }, { id: "customer", username: "ravi" }] } },
+    ]);
+    m.draftReply.mockResolvedValue({ reply: "Draft", action: "human", unsupported: [], tooLong: false });
+  });
+
+  it("names the customer, the account and the message", async () => {
+    await processAiReply(job);
+    expect(fetchMock).toHaveBeenCalledOnce();
+    expect(JSON.parse(fetchMock.mock.calls[0][1].body).chat_id).toBe("42");
+    for (const part of ["@towers", "@ravi", job.messageText, "Draft"]) expect(alertText()).toContain(part);
+  });
+
+  it("uses a name from an earlier campaign DM when the chat cannot be read", async () => {
+    m.getConversations.mockResolvedValue([]);
+    m.prisma.dmLog.findFirst.mockResolvedValue({ commenterName: "ravi_old" });
+    await processAiReply(job);
+    expect(alertText()).toContain("@ravi_old");
+  });
+
+  it("alerts when the AI reply failed", async () => {
+    m.draftReply.mockRejectedValue(new GeminiError("refused", false));
+    await processAiReply(job);
+    expect(alertText()).toContain("refused");
+  });
+
+  it("stays silent for answered chats and when it is not set up", async () => {
+    m.draftReply.mockResolvedValue({ reply: "Yes", action: "reply", unsupported: [], tooLong: false });
+    await processAiReply(job);
+    vi.stubEnv("TELEGRAM_CHAT_ID", "");
+    m.draftReply.mockResolvedValue({ reply: "Draft", action: "human", unsupported: [], tooLong: false });
+    await processAiReply(job);
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it("keeps the outcome and hides the token when Telegram is down", async () => {
+    const log = vi.spyOn(console, "error").mockImplementation(() => {});
+    fetchMock.mockRejectedValue(new Error("failed https://api.telegram.org/bot123:secret"));
+    await processAiReply(job);
+    expect(outcome()).toMatchObject({ status: "NEEDS_HUMAN" });
+    expect(JSON.stringify(log.mock.calls)).not.toContain("secret");
   });
 });
