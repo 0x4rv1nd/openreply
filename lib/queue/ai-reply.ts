@@ -146,7 +146,7 @@ export async function processAiReply(data: ProcessMessageJob): Promise<void> {
     if (later.some((m) => m.text.trim()))
       return await finish("SKIPPED", "The customer sent a newer message");
 
-    const [previous, campaigns] = await Promise.all([
+    const [previous, campaignSends, campaigns] = await Promise.all([
       prisma.aiReply.findMany({
         // Not NEEDS_HUMAN: if the team sends that draft, a person is in the chat.
         where: { instagramAccountId: account.id, senderId, status: { in: ["PENDING", "SENT", "FAILED"] } },
@@ -154,17 +154,29 @@ export async function processAiReply(data: ProcessMessageJob): Promise<void> {
         take: 50,
         select: { replyText: true },
       }),
+      // Campaign DMs written for this person by the AI match no template, so
+      // they are recognised by the exact text that was sent.
+      prisma.dmLog.findMany({
+        where: { instagramAccountId: account.id, commenterId: senderId, dmText: { not: null } },
+        orderBy: { createdAt: "desc" },
+        take: 50,
+        select: { dmText: true },
+      }),
       prisma.automation.findMany({
         where: { instagramAccountId: account.id },
         select: {
           dmMessage: true,
+          commercialDmMessage: true,
           openingDmMessage: true,
           followPromptMessage: true,
           followUpMessage: true,
         },
       }),
     ]);
-    const ours = new Set(previous.map((r) => normalize(r.replyText ?? "")));
+    const ours = new Set([
+      ...previous.map((r) => normalize(r.replyText ?? "")),
+      ...campaignSends.map((r) => normalize(r.dmText ?? "")),
+    ]);
     const templates = campaigns.flatMap((c) => Object.values(c));
     const humanWrote = thread.some((m) => {
       const text = normalize(m.text);

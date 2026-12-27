@@ -577,5 +577,8 @@
   "Create a read-only key for {accounts}, valid {days} days? Anyone with this key can read their campaigns.": "Создать ключ только для чтения для {accounts} на {days} дн.? Любой, у кого он есть, сможет читать кампании.",
   "Instagram accounts this key can read": "Аккаунты Instagram, доступные этому ключу",
   "Also allow reading reel insights (insights:read).": "Также разрешить чтение статистики Reels (insights:read).",
-  "All accounts in the workspace": "Все аккаунты рабочего пространства"
+  "All accounts in the workspace": "Все аккаунты рабочего пространства",
+  "a different DM for farm and business enquiries (optional)": "другое сообщение для запросов о фермах и бизнесе (необязательно)",
+  "For example: our commercial team on WhatsApp, +91 ...": "Например: наша коммерческая команда в WhatsApp, +91 ...",
+  "Sent instead of the DM above to someone asking about a farm, a business or a large space (about 300 sq ft or more).": "Отправляется вместо сообщения выше тем, кто спрашивает о ферме, бизнесе или большой площади (около 300 кв. футов и больше)."
 }

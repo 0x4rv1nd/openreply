@@ -21,6 +21,9 @@ const {
   mockReserveWorkspaceDMSend,
   mockReleaseWorkspaceDMReservation,
   mockProcessAiReply,
+  mockPersonalize,
+  mockDetailsSentRecently,
+  mockCampaignDmSentRecently,
 } = vi.hoisted(() => ({
   mockPrisma: {
     zernioConnection: { findUnique: vi.fn() },
@@ -63,6 +66,21 @@ const {
   mockReserveWorkspaceDMSend: vi.fn(),
   mockReleaseWorkspaceDMReservation: vi.fn(),
   mockProcessAiReply: vi.fn(),
+  mockPersonalize: vi.fn(),
+  mockDetailsSentRecently: vi.fn(),
+  mockCampaignDmSentRecently: vi.fn(),
+}));
+
+vi.mock("@/lib/ai/campaign-message", () => ({
+  personalizeCampaignMessage: mockPersonalize,
+  postCaptionFor: async () => "Post caption",
+  isCommercialEnquiry: (text: string | null) => /farm/i.test(text ?? ""),
+}));
+
+vi.mock("../lib/queue/campaign-dedup", () => ({
+  detailsSentRecently: mockDetailsSentRecently,
+  campaignDmSentRecently: mockCampaignDmSentRecently,
+  latestCustomerText: async () => "Farm",
 }));
 
 vi.mock("../lib/queue/ai-reply", () => ({
@@ -241,6 +259,9 @@ function createMockPostbackJob(
 
 beforeEach(() => {
   vi.clearAllMocks();
+  mockPersonalize.mockReset().mockResolvedValue(null);
+  mockDetailsSentRecently.mockReset().mockResolvedValue(false);
+  mockCampaignDmSentRecently.mockReset().mockResolvedValue(false);
   mockPrisma.postbackDelivery.create.mockReset().mockResolvedValue({});
   mockPrisma.postbackDelivery.delete.mockReset().mockResolvedValue({});
 
@@ -2240,4 +2261,171 @@ it("retains the public reply claim if sending succeeded but its log write failed
   await process({ ...createMockJob(), id: "next-poll" });
   expect(sendCommentReply).toHaveBeenCalledTimes(1);
   expect(mockSendPrivateReply).toHaveBeenCalledTimes(1);
+});
+
+describe("DM Worker — messages written for the person, once a day", () => {
+  const messageJob = (messageId = "mid_abc", messageText = "How much does it cost?") => ({
+    name: "process-message",
+    data: { instagramAccountId: "ig_456", messageId, messageText, senderId: "commenter_999" },
+    id: `message_job_${messageId}`,
+    attemptsMade: 0,
+  });
+
+  it("sends the comment DM the AI wrote and logs its text", async () => {
+    mockPersonalize.mockResolvedValue("Saw your comment! Here is the link: https://example.com");
+    const processor = getProcessor();
+    await processor(createMockJob());
+
+    expect(mockPersonalize).toHaveBeenCalledWith(
+      expect.objectContaining({ kind: "dm", customerText: "I want the LINK!", postCaption: "Post caption" })
+    );
+    expect(mockSendPrivateReply).toHaveBeenCalledWith(
+      META_AUTH,
+      "ig_456",
+      "comment_555",
+      "Saw your comment! Here is the link: https://example.com"
+    );
+    expect(mockPrisma.dmLog.update).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({
+          status: "SENT",
+          dmText: "Saw your comment! Here is the link: https://example.com",
+        }),
+      })
+    );
+  });
+
+  it("sends the template when the AI writes nothing", async () => {
+    const processor = getProcessor();
+    await processor(createMockJob());
+    expect(mockSendPrivateReply).toHaveBeenCalledWith(
+      META_AUTH,
+      "ig_456",
+      "comment_555",
+      "Hey commenter_user! Here is the link: https://example.com"
+    );
+  });
+
+  it("writes the opening DM for the person and keeps its button", async () => {
+    mockPrisma.automation.findMany.mockResolvedValue([
+      {
+        ...mockAutomation,
+        openingDmEnabled: true,
+        openingDmMessage: "Hi! Tap below 👇",
+        openingDmButtonLabel: "Send details",
+      },
+    ]);
+    mockPersonalize.mockResolvedValue("Glad the farm caught your eye. Tap below for the details.");
+    const processor = getProcessor();
+    await processor(createMockJob());
+
+    expect(mockSendPrivateReplyWithButton).toHaveBeenCalledWith(
+      META_AUTH,
+      "ig_456",
+      "comment_555",
+      "Glad the farm caught your eye. Tap below for the details.",
+      "Send details",
+      "reveal:auto_789:open"
+    );
+  });
+
+  it("gives a second comment the same day a public reply only", async () => {
+    mockCampaignDmSentRecently.mockResolvedValue(true);
+    const processor = getProcessor();
+    await processor(createMockJob());
+
+    expect(mockSendPrivateReply).not.toHaveBeenCalled();
+    expect(mockPrisma.dmLog.update).toHaveBeenCalledWith(
+      expect.objectContaining({ data: expect.objectContaining({ status: "SKIPPED_DEDUP" }) })
+    );
+  });
+
+  it("does not send the details twice in a day; the AI answers the keyword instead", async () => {
+    mockPrisma.automation.findMany.mockResolvedValue([
+      { ...mockAutomation, dmTriggerEnabled: true, requireFollow: false },
+    ]);
+    mockDetailsSentRecently.mockResolvedValue(true);
+    const processor = getProcessor();
+    await processor(messageJob());
+
+    expect(mockSendDirectMessage).not.toHaveBeenCalled();
+    expect(mockPrisma.dmLog.upsert).toHaveBeenCalledWith(
+      expect.objectContaining({
+        create: expect.objectContaining({ status: "SKIPPED_DEDUP", commentId: "dm:mid_abc" }),
+      })
+    );
+    expect(mockProcessAiReply).toHaveBeenCalledWith(
+      expect.objectContaining({ messageText: "How much does it cost?" })
+    );
+  });
+
+  it("writes the details message for the person on a DM keyword", async () => {
+    mockPrisma.automation.findMany.mockResolvedValue([
+      { ...mockAutomation, dmTriggerEnabled: true, requireFollow: false },
+    ]);
+    mockPersonalize.mockResolvedValue("Here you go: https://example.com");
+    const processor = getProcessor();
+    await processor(messageJob());
+
+    expect(mockPersonalize).toHaveBeenCalledWith(
+      expect.objectContaining({ kind: "reveal", customerText: "How much does it cost?", where: "dm" })
+    );
+    expect(mockSendDirectMessage).toHaveBeenCalledWith(
+      META_AUTH,
+      "ig_456",
+      "commenter_999",
+      "Here you go: https://example.com"
+    );
+    expect(mockProcessAiReply).not.toHaveBeenCalled();
+  });
+
+  it("sends the commercial message to a farm enquiry when the AI cannot write one", async () => {
+    mockPrisma.automation.findMany.mockResolvedValue([]);
+    mockPrisma.automation.findFirst.mockResolvedValue({
+      ...mockAutomation,
+      trackedLinks: [],
+      commercialDmMessage: "Commercial team on WhatsApp: +91 7019769933",
+    });
+    const processor = getProcessor();
+    await processor(createMockPostbackJob());
+
+    expect(mockPersonalize).toHaveBeenCalledWith(
+      expect.objectContaining({ commercialTemplate: "Commercial team on WhatsApp: +91 7019769933" })
+    );
+    expect(mockSendDirectMessage).toHaveBeenCalledWith(
+      META_AUTH,
+      "ig_456",
+      "commenter_999",
+      "Commercial team on WhatsApp: +91 7019769933"
+    );
+  });
+
+  it("does not answer a button tap with details sent earlier the same day", async () => {
+    mockPrisma.automation.findMany.mockResolvedValue([]);
+    mockPrisma.automation.findFirst.mockResolvedValue({ ...mockAutomation, trackedLinks: [] });
+    mockDetailsSentRecently.mockResolvedValue(true);
+    const processor = getProcessor();
+    await processor(createMockPostbackJob());
+
+    expect(mockSendDirectMessage).not.toHaveBeenCalled();
+    expect(mockReserveWorkspaceDMSend).not.toHaveBeenCalled();
+  });
+
+  it("writes the details after a button tap about what they commented", async () => {
+    mockPrisma.automation.findMany.mockResolvedValue([]);
+    mockPrisma.automation.findFirst.mockResolvedValue({ ...mockAutomation, trackedLinks: [] });
+    mockPersonalize.mockResolvedValue("For your farm: https://example.com");
+    const processor = getProcessor();
+    await processor(createMockPostbackJob());
+
+    expect(mockPersonalize).toHaveBeenCalledWith(
+      expect.objectContaining({ kind: "reveal", customerText: "Farm", where: "button" })
+    );
+    expect(mockSendDirectMessage).toHaveBeenCalledWith(
+      META_AUTH,
+      "ig_456",
+      "commenter_999",
+      "For your farm: https://example.com"
+    );
+  });
 });

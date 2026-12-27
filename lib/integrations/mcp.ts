@@ -18,7 +18,7 @@ const campaignTools = [
   { name: "get_campaign_stats", description: "Read aggregate send outcomes and raw link requests, not recipient conversions.", inputSchema: idSchema },
 ];
 const messageTools = [
-  { name: "list_dm_logs", description: "List campaign DM outcomes, newest first: the customer's text, matched keyword, status and any error. Status is PENDING, SENT, FAILED or SKIPPED_*.",
+  { name: "list_dm_logs", description: "List campaign DM outcomes, newest first: the customer's text, matched keyword, the DM and public reply sent, status and any error. Status is PENDING, SENT, FAILED or SKIPPED_*.",
     inputSchema: { type: "object", properties: { ...listFilters, campaignId: { type: "string", maxLength: 100 } }, additionalProperties: false } },
   { name: "list_ai_replies", description: "List messages the AI replier considered, newest first, with its reply and why it did or did not send. Status is PENDING, SENT, SKIPPED, NEEDS_HUMAN or FAILED.",
     inputSchema: { type: "object", properties: listFilters, additionalProperties: false } },

@@ -65,6 +65,16 @@ import { hashRecipientId } from "@/lib/tracking/server";
 
 import { ZernioApiError } from "@/lib/zernio/client";
 import { processAiReply } from "./ai-reply";
+import {
+  isCommercialEnquiry,
+  personalizeCampaignMessage,
+  postCaptionFor,
+} from "@/lib/ai/campaign-message";
+import {
+  campaignDmSentRecently,
+  detailsSentRecently,
+  latestCustomerText,
+} from "./campaign-dedup";
 
 const BACKOFF_DELAYS = [5 * 60 * 1000, 15 * 60 * 1000, 45 * 60 * 1000];
 
@@ -213,10 +223,67 @@ function buildInlineLinkFallback(
 
 type RevealAutomation = {
   dmMessage: string;
+  commercialDmMessage?: string | null;
+  workspaceId: string;
   linkButtonLabel: string | null;
   trackedLinks: WorkerTrackedLink[];
-  instagramAccount: { instagramId: string };
+  instagramAccount: { instagramId: string; username: string };
 };
+
+/** A template the AI may rewrite: tracked-link placeholders must stay exact. */
+function canPersonalize(template: string | null | undefined): template is string {
+  return Boolean(template?.trim()) && !/\{link\}/i.test(template as string);
+}
+
+/**
+ * The details message for this person: written by the AI, or the commercial
+ * template for a farm or business enquiry. Null sends the campaign's template.
+ */
+async function personalDetails(
+  automation: RevealAutomation,
+  {
+    kind,
+    commenterName,
+    customerText,
+    where,
+    postCaption,
+  }: {
+    kind: "dm" | "reveal";
+    commenterName: string | null;
+    customerText: string | null;
+    where: "comment" | "dm" | "button";
+    postCaption?: string | null;
+  }
+): Promise<string | null> {
+  if (automation.trackedLinks.length > 0 || !canPersonalize(automation.dmMessage)) return null;
+  const render = (message: string) =>
+    renderMessageWithTracking({ message, commenterName, trackedLinks: [] });
+  const commercial = canPersonalize(automation.commercialDmMessage)
+    ? render(automation.commercialDmMessage)
+    : null;
+  const written = await personalizeCampaignMessage({
+    account: { username: automation.instagramAccount.username, workspaceId: automation.workspaceId },
+    kind,
+    template: render(automation.dmMessage),
+    commercialTemplate: commercial,
+    customerName: commenterName,
+    customerText,
+    where,
+    postCaption,
+  });
+  if (written) return written;
+  return commercial && isCommercialEnquiry(customerText) ? commercial : null;
+}
+
+/** The reveal written for this person, or null to send the template. */
+function personalReveal(
+  automation: RevealAutomation,
+  commenterName: string | null,
+  customerText: string | null,
+  where: "dm" | "button"
+): Promise<string | null> {
+  return personalDetails(automation, { kind: "reveal", commenterName, customerText, where });
+}
 
 /**
  * Deliver a campaign's reveal message as a direct message. Shared by the
@@ -229,25 +296,31 @@ async function sendRevealDirectMessage({
   userId,
   commenterName,
   context,
+  personalText,
 }: {
   accessToken: InstagramContext;
   automation: RevealAutomation;
   userId: string;
   commenterName: string | null;
   context: string;
-}): Promise<void> {
+  /** The message written for this person; replaces the template when set. */
+  personalText?: string | null;
+}): Promise<string> {
   if (automation.trackedLinks.length === 0) {
+    const message =
+      personalText ||
+      renderMessageWithTracking({
+        message: automation.dmMessage,
+        commenterName,
+        trackedLinks: automation.trackedLinks,
+      });
     await sendDirectMessage({
       context: accessToken,
       instagramAccountId: automation.instagramAccount.instagramId,
       userId: userId,
-      message: renderMessageWithTracking({
-        message: automation.dmMessage,
-        commenterName,
-        trackedLinks: automation.trackedLinks,
-      }),
+      message,
     });
-    return;
+    return message;
   }
 
   // Try button template first; if Meta rejects it, fall back to inline links.
@@ -271,6 +344,7 @@ async function sendRevealDirectMessage({
       text: bodyText,
       buttons: buttons,
     });
+    return bodyText;
   } catch (buttonError) {
     // A closed messaging window rejects the text retry too, so don't let it
     // overwrite the original error with a misleading one.
@@ -280,22 +354,24 @@ async function sendRevealDirectMessage({
       `[DM Worker] Button template rejected in ${context}, falling back to inline link:`,
       formatError(buttonError)
     );
+    const message = buildInlineLinkFallback(
+      automation.dmMessage,
+      commenterName,
+      automation.trackedLinks,
+      bodyText,
+      recipientToken
+    );
     try {
       await sendDirectMessage({
         context: accessToken,
         instagramAccountId: automation.instagramAccount.instagramId,
         userId: userId,
-        message: buildInlineLinkFallback(
-          automation.dmMessage,
-          commenterName,
-          automation.trackedLinks,
-          bodyText,
-          recipientToken
-        ),
+        message,
       });
     } catch (fallbackError) {
       throw classifySendError(fallbackError);
     }
+    return message;
   }
 }
 
@@ -435,6 +511,11 @@ async function processComment(job: Job<ProcessCommentJob>): Promise<void> {
   // later (the requeued job runs every campaign again) or another job already
   // holds its slot. Public replies still go out for the remaining campaigns.
   let dmDeferred = false;
+
+  // The caption of the post commented on, read once and only when the AI
+  // writes a message.
+  let caption: Promise<string | null> | undefined;
+  const captionOfPost = () => (caption ??= postCaptionFor(originalMediaId ?? mediaId));
 
   for (const automation of automations) {
     // "Any word" campaigns fire on every comment; otherwise require a keyword hit.
@@ -576,11 +657,23 @@ async function processComment(job: Job<ProcessCommentJob>): Promise<void> {
     ) {
       try {
         const chosen = replyPool[Math.floor(Math.random() * replyPool.length)];
-        const publicReply = renderMessageWithTracking({
+        const templateReply = renderMessageWithTracking({
           message: chosen,
           commenterName,
           trackedLinks: automation.trackedLinks,
         });
+        const publicReply =
+          (canPersonalize(chosen) &&
+            (await personalizeCampaignMessage({
+              account: { username: automation.instagramAccount.username, workspaceId: automation.workspaceId },
+              kind: "public_reply",
+              template: templateReply,
+              customerName: commenterName,
+              customerText: commentText,
+              where: "comment",
+              postCaption: await captionOfPost(),
+            }))) ||
+          templateReply;
         await sendCommentReply({
           context: accessToken,
           commentId: commentId,
@@ -591,7 +684,7 @@ async function processComment(job: Job<ProcessCommentJob>): Promise<void> {
           where: {
             automationId_commentId: { automationId: automation.id, commentId },
           },
-          data: { publicReplySentAt: new Date(), publicReplyError: null, publicReplyDeliveryUnconfirmed: false },
+          data: { publicReplySentAt: new Date(), publicReplyError: null, publicReplyDeliveryUnconfirmed: false, publicReplyText: publicReply },
         });
       } catch (error) {
         console.error(
@@ -640,6 +733,20 @@ async function processComment(job: Job<ProcessCommentJob>): Promise<void> {
           status: "SKIPPED_DEDUP",
           matchedKeyword: matchResult.matchedKeyword,
           errorMessage: `Another campaign (${privateReplyUsedBy.automation?.name ?? "unknown"}) already sent the one private reply Instagram allows for this comment`,
+        },
+      });
+      continue;
+    }
+
+    // Once a day: a second comment from someone this account already messaged
+    // gets the public reply only, not the conversation all over again.
+    if (await campaignDmSentRecently(automation.instagramAccountId, commenterId, commentId)) {
+      await prisma.dmLog.update({
+        where: { automationId_commentId: { automationId: automation.id, commentId } },
+        data: {
+          status: "SKIPPED_DEDUP",
+          matchedKeyword: matchResult.matchedKeyword,
+          errorMessage: "Already messaged this person in the last 24 hours; public reply only",
         },
       });
       continue;
@@ -727,6 +834,38 @@ async function processComment(job: Job<ProcessCommentJob>): Promise<void> {
           : alreadyFollows !== true;
     }
 
+    // The message written for this commenter. Only for plain text: the follow
+    // prompt and tracked-link buttons keep their templates.
+    const personalBase = {
+      account: { username: automation.instagramAccount.username, workspaceId: automation.workspaceId },
+      customerName: commenterName,
+      customerText: commentText,
+      where: "comment" as const,
+    };
+    let personalDm: string | null = null;
+    if (useOpeningDm) {
+      if (canPersonalize(automation.openingDmMessage))
+        personalDm = await personalizeCampaignMessage({
+          ...personalBase,
+          kind: "opening_dm",
+          template: renderMessageWithTracking({
+            message: automation.openingDmMessage,
+            commenterName,
+            trackedLinks: [],
+          }),
+          postCaption: await captionOfPost(),
+          buttonLabel: automation.openingDmButtonLabel,
+        });
+    } else if (!sendFollowPrompt) {
+      personalDm = await personalDetails(automation, {
+        kind: "dm",
+        commenterName: commenterName ?? null,
+        customerText: commentText,
+        where: "comment",
+        postCaption: await captionOfPost(),
+      });
+    }
+
     let claimed;
     try {
       claimed = await claimCommentDelivery(automation.id, commentId, "dm");
@@ -741,13 +880,17 @@ async function processComment(job: Job<ProcessCommentJob>): Promise<void> {
       continue;
     }
     let delivered = false;
+    let sentText: string | null = null;
     try {
       if (useOpeningDm) {
-        const openingText = renderMessageWithTracking({
-          message: automation.openingDmMessage as string,
-          commenterName,
-          trackedLinks: [],
-        });
+        const openingText =
+          personalDm ||
+          renderMessageWithTracking({
+            message: automation.openingDmMessage as string,
+            commenterName,
+            trackedLinks: [],
+          });
+        sentText = openingText;
         await sendPrivateReplyWithButton({
           context: accessToken,
           instagramAccountId: automation.instagramAccount.instagramId,
@@ -766,6 +909,7 @@ async function processComment(job: Job<ProcessCommentJob>): Promise<void> {
             "quick favor before i send your link. i don't make any money from this, it's free. if you want to support me, just don't unfollow after, and star the repo on github if it helps you. tap the button once you're following and i'll send it over",
           commenterName,
         });
+        sentText = promptText;
         await sendPrivateReplyWithButton({
           context: accessToken,
           instagramAccountId: automation.instagramAccount.instagramId,
@@ -789,6 +933,7 @@ async function processComment(job: Job<ProcessCommentJob>): Promise<void> {
         );
 
         try {
+          sentText = bodyText;
           await sendPrivateReplyWithLinkButton({
             context: accessToken,
             instagramAccountId: automation.instagramAccount.instagramId,
@@ -815,6 +960,7 @@ async function processComment(job: Job<ProcessCommentJob>): Promise<void> {
             hashRecipientId(commenterId)
           );
           try {
+            sentText = fallbackMessage;
             await sendPrivateReply({
               context: accessToken,
               instagramAccountId: automation.instagramAccount.instagramId,
@@ -827,12 +973,15 @@ async function processComment(job: Job<ProcessCommentJob>): Promise<void> {
           }
         }
       } else {
-        const dmMessage = renderMessageWithTracking({
-          message: automation.dmMessage,
-          commenterName,
-          trackedLinks: automation.trackedLinks,
-          recipientToken: hashRecipientId(commenterId),
-        });
+        const dmMessage =
+          personalDm ||
+          renderMessageWithTracking({
+            message: automation.dmMessage,
+            commenterName,
+            trackedLinks: automation.trackedLinks,
+            recipientToken: hashRecipientId(commenterId),
+          });
+        sentText = dmMessage;
         await sendPrivateReply({
           context: accessToken,
           instagramAccountId: automation.instagramAccount.instagramId,
@@ -855,6 +1004,7 @@ async function processComment(job: Job<ProcessCommentJob>): Promise<void> {
           dmSentAt: new Date(),
           dmDeliveryUnconfirmed: false,
           errorMessage: null,
+          dmText: sentText,
         },
       });
       // The account can still open conversations: start the refusal count again.
@@ -970,6 +1120,7 @@ async function processComment(job: Job<ProcessCommentJob>): Promise<void> {
         data: {
           status: delivered ? "SENT" : "FAILED",
           ...(delivered ? { dmSentAt: new Date() } : {}),
+          ...(sentText ? { dmText: sentText } : {}),
           errorMessage: formatError(sendError),
           dmDeliveryUnconfirmed: isDeliveryUnconfirmed(sendError),
         },
@@ -1272,6 +1423,22 @@ async function processPostback(job: Job<ProcessPostbackJob>): Promise<void> {
     }
   }
 
+  // Once a day: someone who already has the details from this account (a
+  // reply to their DM keyword, or an earlier tap) is not sent them again.
+  if (await detailsSentRecently(automation.instagramAccountId, userId)) {
+    console.log(
+      `[DM Worker] Details already sent to ${userId} in the last 24 hours; button tap not answered again`
+    );
+    return;
+  }
+
+  const personalText = await personalReveal(
+    automation,
+    commenterName,
+    await latestCustomerText(automation.id, userId),
+    "button"
+  );
+
   const usage = await reserveWorkspaceDMSend(automation.workspaceId);
   if (!usage.allowed) {
     await prisma.dmLog.upsert({
@@ -1298,16 +1465,19 @@ async function processPostback(job: Job<ProcessPostbackJob>): Promise<void> {
   }
 
   try {
+    let sentText: string | null = null;
     const delivered = await sendPostbackOnce({
       operationId,
-      send: () =>
-        sendRevealDirectMessage({
+      send: async () => {
+        sentText = await sendRevealDirectMessage({
           accessToken: accessToken,
           automation: automation,
           userId: userId,
           commenterName: commenterName,
           context: "postback",
-        }),
+          personalText,
+        });
+      },
     });
     if (!delivered) {
       await releaseWorkspaceDMReservation(
@@ -1355,8 +1525,9 @@ async function processPostback(job: Job<ProcessPostbackJob>): Promise<void> {
         commentId: dedupeId,
         status: "SENT",
         dmSentAt: new Date(),
+        dmText: sentText,
       },
-      update: { status: "SENT", dmSentAt: new Date(), errorMessage: null },
+      update: { status: "SENT", dmSentAt: new Date(), errorMessage: null, dmText: sentText },
     });
   } catch (originalError) {
     const error = classifySendError(originalError);
@@ -1492,6 +1663,10 @@ async function processMessage(job: Job<ProcessMessageJob>): Promise<void> {
   const dedupeId = `dm:${messageId}`;
 
   let campaignMatched = false;
+  // Matched a campaign whose details this person already has: the AI answers
+  // what they asked instead of the template going out again.
+  let handToAi = false;
+  let campaignSent = false;
 
   for (const automation of automations) {
     const matchResult = automation.matchAnyWord
@@ -1523,6 +1698,10 @@ async function processMessage(job: Job<ProcessMessageJob>): Promise<void> {
     ) {
       continue;
     }
+    if (existingLog?.status === "SKIPPED_DEDUP") {
+      handToAi = true;
+      continue;
+    }
 
     const logBase = {
       workspaceId: automation.workspaceId,
@@ -1533,6 +1712,22 @@ async function processMessage(job: Job<ProcessMessageJob>): Promise<void> {
       commentId: dedupeId,
       matchedKeyword: matchResult.matchedKeyword,
     };
+
+    // Once a day: the details went to this person already, so their keyword
+    // ("How much does it cost?") is a question for the AI, not the template.
+    if (!automation.requireFollow && (await detailsSentRecently(automation.instagramAccountId, senderId))) {
+      await prisma.dmLog.upsert({
+        where: { automationId_commentId: { automationId: automation.id, commentId: dedupeId } },
+        create: {
+          ...logBase,
+          status: "SKIPPED_DEDUP",
+          errorMessage: "Details already sent in the last 24 hours; the AI answers this message instead",
+        },
+        update: {},
+      });
+      handToAi = true;
+      continue;
+    }
 
     if (!hasInstagramCredentials(automation.instagramAccount)) {
       await prisma.dmLog.upsert({
@@ -1631,6 +1826,7 @@ async function processMessage(job: Job<ProcessMessageJob>): Promise<void> {
       continue;
     }
 
+    let sentText: string | null = null;
     try {
       if (sendFollowPrompt) {
         const promptText = renderMessageWithoutLink({
@@ -1639,6 +1835,7 @@ async function processMessage(job: Job<ProcessMessageJob>): Promise<void> {
             "Almost there! Follow me and tap the button below to grab your link 💛",
           commenterName,
         });
+        sentText = promptText;
         await sendDirectMessageWithButton({
           context: accessToken,
           instagramAccountId: automation.instagramAccount.instagramId,
@@ -1648,12 +1845,13 @@ async function processMessage(job: Job<ProcessMessageJob>): Promise<void> {
           payload: `followcheck:${automation.id}`,
         });
       } else {
-        await sendRevealDirectMessage({
+        sentText = await sendRevealDirectMessage({
           accessToken: accessToken,
           automation: automation,
           userId: senderId,
           commenterName: commenterName,
           context: "message trigger",
+          personalText: await personalReveal(automation, commenterName, messageText, "dm"),
         });
 
         // The link has been delivered, so the appreciation follow-up applies
@@ -1689,13 +1887,16 @@ async function processMessage(job: Job<ProcessMessageJob>): Promise<void> {
           commenterName,
           status: "SENT",
           dmSentAt: new Date(),
+          dmText: sentText,
         },
         update: {
           status: "SENT",
           dmSentAt: new Date(),
           errorMessage: null,
+          dmText: sentText,
         },
       });
+      campaignSent = true;
     } catch (error) {
       await releaseWorkspaceDMReservation(
         automation.workspaceId,
@@ -1728,7 +1929,7 @@ async function processMessage(job: Job<ProcessMessageJob>): Promise<void> {
   }
 
   // A campaign always wins: the AI only sees messages none of them matched.
-  if (!campaignMatched) await processAiReply(job.data);
+  if (!campaignMatched || (handToAi && !campaignSent)) await processAiReply(job.data);
 }
 
 async function dispatchJob(job: Job<DmQueueJob>): Promise<void> {

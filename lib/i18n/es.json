@@ -577,5 +577,8 @@
   "Create a read-only key for {accounts}, valid {days} days? Anyone with this key can read their campaigns.": "¿Crear una clave de solo lectura para {accounts}, válida {days} días? Quien la tenga podrá leer sus campañas.",
   "Instagram accounts this key can read": "Cuentas de Instagram que esta clave puede leer",
   "Also allow reading reel insights (insights:read).": "Permitir también leer estadísticas de los reels (insights:read).",
-  "All accounts in the workspace": "Todas las cuentas del espacio de trabajo"
+  "All accounts in the workspace": "Todas las cuentas del espacio de trabajo",
+  "a different DM for farm and business enquiries (optional)": "un DM distinto para consultas de granjas y negocios (opcional)",
+  "For example: our commercial team on WhatsApp, +91 ...": "Por ejemplo: nuestro equipo comercial en WhatsApp, +91 ...",
+  "Sent instead of the DM above to someone asking about a farm, a business or a large space (about 300 sq ft or more).": "Se envía en lugar del DM de arriba a quien pregunta por una granja, un negocio o un espacio grande (unos 300 pies cuadrados o más)."
 }

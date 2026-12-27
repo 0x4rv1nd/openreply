@@ -38,7 +38,7 @@ export async function listDmLogs(context: ServiceContext, args: unknown) {
     select: {
       id: true, createdAt: true, status: true, matchedKeyword: true, commentText: true,
       commenterName: true, dmSentAt: true, errorMessage: true, dmDeliveryUnconfirmed: true,
-      publicReplySentAt: true, publicReplyError: true,
+      publicReplySentAt: true, publicReplyError: true, dmText: true, publicReplyText: true,
       automation: { select: { id: true, name: true } },
       instagramAccount: { select: { username: true } },
     },

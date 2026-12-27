@@ -6,6 +6,7 @@ const m = vi.hoisted(() => ({
     aiSettings: { findUnique: vi.fn() },
     aiReply: { create: vi.fn(), update: vi.fn(), delete: vi.fn(), count: vi.fn(), findMany: vi.fn() },
     automation: { findMany: vi.fn() },
+    dmLog: { findMany: vi.fn() },
   },
   getConversations: vi.fn(),
   getConversationMessages: vi.fn(),
@@ -73,6 +74,7 @@ beforeEach(() => {
   m.prisma.aiReply.count.mockResolvedValue(0);
   m.prisma.aiReply.findMany.mockResolvedValue([]);
   m.prisma.automation.findMany.mockResolvedValue([]);
+  m.prisma.dmLog.findMany.mockResolvedValue([]);
   m.getConversations.mockResolvedValue([{ id: "c1", participants: { data: [{ id: "ig_1" }, { id: "customer" }] } }]);
   thread(inbound);
   m.draftReply.mockResolvedValue({ reply: "Yes, we do!", action: "reply", unsupported: [], tooLong: false });
@@ -130,6 +132,15 @@ describe("automatic AI replies", () => {
     ]);
     m.prisma.aiReply.findMany.mockResolvedValue([{ replyText: "Hello\n\nthere" }]);
     thread(business("b1", "Hey ravi! Chat: https://x.co/1 Bye", 60), business("b2", "Hello there", 30), inbound);
+    await processAiReply(job);
+    expect(m.sendDirectMessage).toHaveBeenCalledOnce();
+  });
+
+  it("does not mistake a campaign DM the AI wrote for this person for the team", async () => {
+    m.prisma.dmLog.findMany.mockResolvedValue([
+      { dmText: "Kiran, the 400 sq ft farm fits 28 towers.\nChat with us: https://wa.me/1" },
+    ]);
+    thread(business("b1", "Kiran, the 400 sq ft farm fits 28 towers.\nChat with us: https://wa.me/1", 5), inbound);
     await processAiReply(job);
     expect(m.sendDirectMessage).toHaveBeenCalledOnce();
   });

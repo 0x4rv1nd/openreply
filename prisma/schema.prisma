@@ -217,6 +217,8 @@ model Automation {
   // postId / matchAnyPost do not apply to it.
   dmTriggerEnabled Boolean @default(false)
   dmMessage      String
+  /// Sent instead of dmMessage to farm and business enquiries. Null sends dmMessage to everyone.
+  commercialDmMessage String?
   openingDmEnabled     Boolean @default(false)
   openingDmMessage     String?
   openingDmButtonLabel String?
@@ -274,6 +276,10 @@ model DmLog {
   publicReplyDeliveryUnconfirmed Boolean @default(false)
   publicReplySentAt DateTime?
   publicReplyError  String?
+  /// The exact DM text sent, so later AI replies recognise it as the business's own.
+  dmText            String?
+  /// The exact public comment reply posted.
+  publicReplyText   String?
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt

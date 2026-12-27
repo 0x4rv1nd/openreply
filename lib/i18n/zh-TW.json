@@ -577,5 +577,8 @@
   "Create a read-only key for {accounts}, valid {days} days? Anyone with this key can read their campaigns.": "要為 {accounts} 建立 {days} 天有效的唯讀金鑰嗎？持有者可讀取其活動。",
   "Instagram accounts this key can read": "此金鑰可讀取的 Instagram 帳號",
   "Also allow reading reel insights (insights:read).": "同時允許讀取 Reels 洞察報告（insights:read）。",
-  "All accounts in the workspace": "工作區的所有帳號"
+  "All accounts in the workspace": "工作區的所有帳號",
+  "a different DM for farm and business enquiries (optional)": "農場與商業詢問專用的另一則私訊（選填）",
+  "For example: our commercial team on WhatsApp, +91 ...": "例如：我們的商業團隊 WhatsApp，+91 ...",
+  "Sent instead of the DM above to someone asking about a farm, a business or a large space (about 300 sq ft or more).": "當有人詢問農場、商業用途或較大空間（約 300 平方英尺以上）時，會改送這則訊息，而不是上方的私訊。"
 }
