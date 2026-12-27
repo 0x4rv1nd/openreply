@@ -583,5 +583,17 @@
   "Sent instead of the DM above to someone asking about a farm, a business or a large space (about 300 sq ft or more).": "Enviada no lugar da DM acima para quem pergunta sobre uma fazenda, uma empresa ou um espaço grande (cerca de 300 pés quadrados ou mais).",
   "It can also publish reels publicly, without asking you, on: {targets}": "Ela também pode publicar reels publicamente, sem perguntar a você, em: {targets}",
   "Also allow publishing, scheduling and cancelling reels on these accounts (posts:write).": "Também permitir publicar, agendar e cancelar reels nestas contas (posts:write).",
-  "Facebook Pages this key can publish to": "Páginas do Facebook em que esta chave pode publicar"
+  "Facebook Pages this key can publish to": "Páginas do Facebook em que esta chave pode publicar",
+  "Phone dashboard": "Painel no celular",
+  "See reel performance and DM logs on your phone with a private link and a 6-digit PIN. It can only view, not change or send anything.": "Veja o desempenho dos reels e os registros de DMs no celular com um link privado e um PIN de 6 dígitos. Só permite visualizar; não altera nem envia nada.",
+  "Choose a 6-digit PIN": "Escolha um PIN de 6 dígitos",
+  "New 6-digit PIN": "Novo PIN de 6 dígitos",
+  "Turn on": "Ativar",
+  "Change PIN": "Alterar PIN",
+  "PIN saved. Phones that were signed in need the new PIN.": "PIN salvo. Os celulares conectados precisam do novo PIN.",
+  "Private link": "Link privado",
+  "Anyone with both the link and the PIN can read customers' names and messages.": "Quem tiver o link e o PIN pode ler os nomes e as mensagens dos clientes.",
+  "Turn off phone dashboard": "Desativar painel no celular",
+  "Turn off the phone dashboard? The link stops working for good.": "Desativar o painel no celular? O link deixará de funcionar definitivamente.",
+  "Link copied.": "Link copiado."
 }

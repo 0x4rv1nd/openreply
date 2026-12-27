@@ -583,5 +583,17 @@
   "Sent instead of the DM above to someone asking about a farm, a business or a large space (about 300 sq ft or more).": "Se envía en lugar del DM de arriba a quien pregunta por una granja, un negocio o un espacio grande (unos 300 pies cuadrados o más).",
   "It can also publish reels publicly, without asking you, on: {targets}": "También puede publicar reels públicamente, sin preguntarte, en: {targets}",
   "Also allow publishing, scheduling and cancelling reels on these accounts (posts:write).": "Permitir también publicar, programar y cancelar reels en estas cuentas (posts:write).",
-  "Facebook Pages this key can publish to": "Páginas de Facebook en las que esta clave puede publicar"
+  "Facebook Pages this key can publish to": "Páginas de Facebook en las que esta clave puede publicar",
+  "Phone dashboard": "Panel para el teléfono",
+  "See reel performance and DM logs on your phone with a private link and a 6-digit PIN. It can only view, not change or send anything.": "Consulta el rendimiento de los reels y los registros de DMs en tu teléfono con un enlace privado y un PIN de 6 dígitos. Solo permite ver; no cambia ni envía nada.",
+  "Choose a 6-digit PIN": "Elige un PIN de 6 dígitos",
+  "New 6-digit PIN": "Nuevo PIN de 6 dígitos",
+  "Turn on": "Activar",
+  "Change PIN": "Cambiar PIN",
+  "PIN saved. Phones that were signed in need the new PIN.": "PIN guardado. Los teléfonos con sesión iniciada necesitan el nuevo PIN.",
+  "Private link": "Enlace privado",
+  "Anyone with both the link and the PIN can read customers' names and messages.": "Quien tenga el enlace y el PIN puede leer los nombres y mensajes de los clientes.",
+  "Turn off phone dashboard": "Desactivar panel del teléfono",
+  "Turn off the phone dashboard? The link stops working for good.": "¿Desactivar el panel del teléfono? El enlace dejará de funcionar definitivamente.",
+  "Link copied.": "Enlace copiado."
 }

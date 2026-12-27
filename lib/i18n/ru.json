@@ -583,5 +583,17 @@
   "Sent instead of the DM above to someone asking about a farm, a business or a large space (about 300 sq ft or more).": "Отправляется вместо сообщения выше тем, кто спрашивает о ферме, бизнесе или большой площади (около 300 кв. футов и больше).",
   "It can also publish reels publicly, without asking you, on: {targets}": "Он также сможет публиковать Reels в открытом доступе без вашего подтверждения: {targets}",
   "Also allow publishing, scheduling and cancelling reels on these accounts (posts:write).": "Также разрешить публиковать, планировать и отменять Reels в этих аккаунтах (posts:write).",
-  "Facebook Pages this key can publish to": "Страницы Facebook, где этот ключ может публиковать"
+  "Facebook Pages this key can publish to": "Страницы Facebook, где этот ключ может публиковать",
+  "Phone dashboard": "Панель для телефона",
+  "See reel performance and DM logs on your phone with a private link and a 6-digit PIN. It can only view, not change or send anything.": "Смотрите статистику Reels и журнал сообщений на телефоне по личной ссылке и 6-значному PIN-коду. Доступен только просмотр: ничего нельзя изменить или отправить.",
+  "Choose a 6-digit PIN": "Придумайте 6-значный PIN-код",
+  "New 6-digit PIN": "Новый 6-значный PIN-код",
+  "Turn on": "Включить",
+  "Change PIN": "Изменить PIN-код",
+  "PIN saved. Phones that were signed in need the new PIN.": "PIN-код сохранён. На телефонах, где уже выполнен вход, потребуется новый PIN-код.",
+  "Private link": "Личная ссылка",
+  "Anyone with both the link and the PIN can read customers' names and messages.": "Любой, у кого есть ссылка и PIN-код, может читать имена и сообщения клиентов.",
+  "Turn off phone dashboard": "Отключить панель для телефона",
+  "Turn off the phone dashboard? The link stops working for good.": "Отключить панель для телефона? Ссылка навсегда перестанет работать.",
+  "Link copied.": "Ссылка скопирована."
 }

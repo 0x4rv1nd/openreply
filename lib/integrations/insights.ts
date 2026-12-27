@@ -25,6 +25,8 @@ const reelArgs = z.object({
 }).strict();
 
 type Reel = {
+  id: string;
+  thumbnailUrl: string | null;
   postedAt: string;
   permalink: string | null;
   caption: string;
@@ -58,6 +60,8 @@ async function loadReels(accountId: string, workspaceId: string): Promise<ReelRe
         const { reach, saved, shares } = raw ?? {};
         const perReach = (n?: number) => (reach && n !== undefined ? round((n / reach) * 100, 2) : null);
         return {
+          id: post.id,
+          thumbnailUrl: post.thumbnail_url ?? null,
           postedAt: post.timestamp,
           permalink: post.permalink ?? null,
           caption: post.caption ?? "",
@@ -90,7 +94,7 @@ async function loadReels(accountId: string, workspaceId: string): Promise<ReelRe
   }
 }
 
-function cachedReels(accountId: string, workspaceId: string) {
+export function cachedReels(accountId: string, workspaceId: string) {
   let entry = cache.get(accountId);
   if (!entry || Date.now() - entry.at > CACHE_MS) {
     entry = { at: Date.now(), data: loadReels(accountId, workspaceId) };
@@ -119,7 +123,7 @@ export async function listReelInsights(context: ServiceContext, args: unknown) {
   return Promise.all(accounts.map(async ({ id, username: account }) => {
     try {
       const report = await cachedReels(id, context.workspaceId);
-      return { ...report, reels: report.reels.slice(0, input.data.limit) };
+      return { ...report, reels: report.reels.slice(0, input.data.limit).map(({ postedAt, permalink, caption, metrics }) => ({ postedAt, permalink, caption, metrics })) };
     } catch (error) {
       // One broken account must not hide the others.
       return { account, error: error instanceof ApiError ? error.message : "Unknown error" };

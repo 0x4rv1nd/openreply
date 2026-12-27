@@ -15,7 +15,8 @@ export const newServiceToken = () => `orp_${randomBytes(32).toString("base64url"
 let redis: Redis | undefined;
 let connecting: Promise<unknown> | undefined;
 
-async function limiter() {
+/** Shared Redis connection for rate limits. Throws 503 rather than letting requests through. */
+export async function limiter() {
   if (!process.env.REDIS_URL) throw new ApiError("Integration rate limiter unavailable", 503);
   redis ??= new Redis(process.env.REDIS_URL, { maxRetriesPerRequest: 1, enableOfflineQueue: false, lazyConnect: true,
     connectTimeout: 3000, retryStrategy: () => null });

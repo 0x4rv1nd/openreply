@@ -583,5 +583,17 @@
   "Sent instead of the DM above to someone asking about a farm, a business or a large space (about 300 sq ft or more).": "當有人詢問農場、商業用途或較大空間（約 300 平方英尺以上）時，會改送這則訊息，而不是上方的私訊。",
   "It can also publish reels publicly, without asking you, on: {targets}": "它也能在不詢問您的情況下公開發佈 Reels 至：{targets}",
   "Also allow publishing, scheduling and cancelling reels on these accounts (posts:write).": "同時允許在這些帳號發佈、排程與取消 Reels（posts:write）。",
-  "Facebook Pages this key can publish to": "此金鑰可發佈的 Facebook 粉絲專頁"
+  "Facebook Pages this key can publish to": "此金鑰可發佈的 Facebook 粉絲專頁",
+  "Phone dashboard": "手機儀表板",
+  "See reel performance and DM logs on your phone with a private link and a 6-digit PIN. It can only view, not change or send anything.": "使用私人連結與 6 位數 PIN 碼，在手機上查看 Reels 成效與私訊紀錄。僅供檢視，無法變更或傳送任何內容。",
+  "Choose a 6-digit PIN": "設定 6 位數 PIN 碼",
+  "New 6-digit PIN": "新的 6 位數 PIN 碼",
+  "Turn on": "開啟",
+  "Change PIN": "變更 PIN 碼",
+  "PIN saved. Phones that were signed in need the new PIN.": "PIN 碼已儲存。已登入的手機需要輸入新的 PIN 碼。",
+  "Private link": "私人連結",
+  "Anyone with both the link and the PIN can read customers' names and messages.": "同時擁有連結與 PIN 碼的人可以讀取客戶的名稱與訊息。",
+  "Turn off phone dashboard": "關閉手機儀表板",
+  "Turn off the phone dashboard? The link stops working for good.": "要關閉手機儀表板嗎？此連結將永久失效。",
+  "Link copied.": "已複製連結。"
 }

@@ -92,6 +92,7 @@ model Workspace {
   youtubeChannels   YouTubeChannel[]
   scheduledPosts    ScheduledPost[]
   postMedia         PostMedia[]
+  phoneDashboard    PhoneDashboard?
 
   @@index([ownerId])
 }
@@ -127,6 +128,19 @@ model ServiceKey {
   workspace   Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
 
   @@index([workspaceId])
+}
+
+/// The view-only phone dashboard: a private link plus a 6-digit PIN.
+model PhoneDashboard {
+  workspaceId String   @id
+  slug        String   @unique
+  pinHash     String
+  /// Part of every session, so a new PIN signs all phones out.
+  version     Int      @default(1)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  workspace Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
 }
 
 model WorkspaceInvitation {
@@ -282,6 +296,10 @@ model DmLog {
   dmText            String?
   /// The exact public comment reply posted.
   publicReplyText   String?
+  /// The post the comment is on, looked up by the phone dashboard. Empty when
+  /// Instagram no longer has the comment. Write it with raw SQL: updatedAt must
+  /// not move, because campaign dedup reads it.
+  mediaId           String?
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
