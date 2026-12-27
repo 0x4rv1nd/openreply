@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const m = vi.hoisted(() => ({ prisma: { dmLog: { findFirst: vi.fn() } } }));
 vi.mock("@/lib/db/client", () => ({ prisma: m.prisma }));
@@ -8,6 +8,7 @@ import {
   campaignDmSentRecently,
   detailsSentRecently,
   latestCustomerText,
+  onceADayScope,
 } from "@/lib/queue/campaign-dedup";
 
 const NOW = Date.parse("2026-12-27T10:00:00Z");
@@ -17,6 +18,8 @@ describe("once a day per person", () => {
     vi.clearAllMocks();
     m.prisma.dmLog.findFirst.mockResolvedValue(null);
   });
+
+  afterEach(() => vi.unstubAllEnvs());
 
   it("looks back one day for details sent to this person from this account", async () => {
     expect(CAMPAIGN_DM_WINDOW_MS).toBe(24 * 60 * 60 * 1000);
@@ -44,6 +47,20 @@ describe("once a day per person", () => {
       commenterId: "user",
       commentId: { not: "c1" },
     });
+  });
+
+  it("counts each campaign on its own only where the AI is turned off", async () => {
+    vi.stubEnv("AI_REPLIES_DISABLED_ACCOUNTS", "qrpress.in");
+    expect(onceADayScope("qrpress.in", "price")).toBe("price");
+    expect(onceADayScope("verticalhydrofarming", "price")).toBeUndefined();
+
+    await detailsSentRecently("acc", "user", NOW, "price");
+    await campaignDmSentRecently("acc", "user", "c1", NOW, "price");
+    await detailsSentRecently("acc", "user", NOW);
+    const wheres = m.prisma.dmLog.findFirst.mock.calls.map((c) => c[0].where);
+    expect(wheres[0]).toMatchObject({ automationId: "price" });
+    expect(wheres[1]).toMatchObject({ automationId: "price" });
+    expect(wheres[2]).not.toHaveProperty("automationId");
   });
 
   it("reads what the person last wrote, never a button tap", async () => {

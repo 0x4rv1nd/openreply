@@ -24,6 +24,20 @@ export type CampaignMessageKind = "public_reply" | "opening_dm" | "dm" | "reveal
 const URL_IN_TEXT = /https?:\/\/[^\s<>"')\]]+|\bwa\.me\/\d+/gi;
 const PHONE_IN_TEXT = /\+?\d[\d\s-]{7,}\d/g;
 
+// "₹4,900", "Rs. 500", "500 rupees".
+const PRICE_IN_TEXT =
+  /(?:₹|\b(?:rs|inr)\b\.?)\s*(\d[\d,]*)|\b(\d[\d,]*)\s*(?:\/-|(?:rs|inr|rupees?)\b)/gi;
+const digits = (n: string) => n.replace(/\D/g, "");
+const pricesIn = (text: string) =>
+  [...text.matchAll(PRICE_IN_TEXT)].map((m) => digits(m[1] ?? m[2]));
+
+/** Whether the text names a price, also one of ours written without "₹". */
+function statesPrice(text: string, businessInfo: string): boolean {
+  if (pricesIn(text).length) return true;
+  const ours = new Set(pricesIn(businessInfo).filter((p) => p.length >= 3));
+  return (text.match(/\d[\d,]*/g) ?? []).some((n) => ours.has(digits(n)));
+}
+
 const urlsIn = (text: string) =>
   (text.match(URL_IN_TEXT) ?? []).map((u) =>
     u.toLowerCase().replace(/^https?:\/\//, "").replace(/[.,!?;:]+$/, "")
@@ -192,6 +206,9 @@ export function checkCampaignMessage(
       for (const name of note.match(/[A-Z][a-z]+(?:\s+[A-Z][a-z]+)+/g) ?? [])
         if (!text.toLowerCase().includes(name.toLowerCase())) return `dropped "${name}"`;
   }
+  // The price belongs in the details, not in a public reply or first message.
+  if ((kind === "public_reply" || kind === "opening_dm") && statesPrice(text, businessInfo))
+    return "states a price";
   if (STOCK_PHRASES.test(text)) return `stock phrase "${text.match(STOCK_PHRASES)?.[0]}"`;
   // No link or number the team did not write.
   const allowedUrls = new Set(urlsIn(template));

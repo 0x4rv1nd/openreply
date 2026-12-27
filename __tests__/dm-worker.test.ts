@@ -24,6 +24,7 @@ const {
   mockPersonalize,
   mockDetailsSentRecently,
   mockCampaignDmSentRecently,
+  mockOnceADayScope,
 } = vi.hoisted(() => ({
   mockPrisma: {
     zernioConnection: { findUnique: vi.fn() },
@@ -69,6 +70,7 @@ const {
   mockPersonalize: vi.fn(),
   mockDetailsSentRecently: vi.fn(),
   mockCampaignDmSentRecently: vi.fn(),
+  mockOnceADayScope: vi.fn(),
 }));
 
 vi.mock("@/lib/ai/campaign-message", () => ({
@@ -81,6 +83,7 @@ vi.mock("../lib/queue/campaign-dedup", () => ({
   detailsSentRecently: mockDetailsSentRecently,
   campaignDmSentRecently: mockCampaignDmSentRecently,
   latestCustomerText: async () => "Farm",
+  onceADayScope: mockOnceADayScope,
 }));
 
 vi.mock("../lib/queue/ai-reply", () => ({
@@ -262,6 +265,7 @@ beforeEach(() => {
   mockPersonalize.mockReset().mockResolvedValue(null);
   mockDetailsSentRecently.mockReset().mockResolvedValue(false);
   mockCampaignDmSentRecently.mockReset().mockResolvedValue(false);
+  mockOnceADayScope.mockReset().mockReturnValue(undefined);
   mockPrisma.postbackDelivery.create.mockReset().mockResolvedValue({});
   mockPrisma.postbackDelivery.delete.mockReset().mockResolvedValue({});
 
@@ -2357,6 +2361,56 @@ describe("DM Worker — messages written for the person, once a day", () => {
     expect(mockProcessAiReply).toHaveBeenCalledWith(
       expect.objectContaining({ messageText: "How much does it cost?" })
     );
+  });
+
+  describe("on an account with the AI turned off", () => {
+    const price = {
+      ...mockAutomation, id: "price", keywords: ["PRICE"], dmMessage: "Tell me your shop name",
+      dmTriggerEnabled: true, requireFollow: false, openingDmEnabled: false, trackedLinks: [],
+    };
+    const enquiry = { ...price, id: "enquiry", keywords: ["QR"], dmMessage: "How it works" };
+    // The person got the enquiry details today, nothing from the price campaign.
+    const enquirySentToday = async (...args: unknown[]) => args.at(-1) !== "price";
+
+    beforeEach(() => {
+      mockOnceADayScope.mockImplementation((_username: string, id: string) => id);
+      mockPrisma.automation.findMany.mockResolvedValue([price, enquiry]);
+    });
+
+    it("still answers a price DM after the details went out", async () => {
+      mockDetailsSentRecently.mockImplementation(enquirySentToday);
+      await getProcessor()(messageJob("mid_1", "price?"));
+      expect(mockSendDirectMessage).toHaveBeenCalledTimes(1);
+      expect(mockSendDirectMessage.mock.calls[0][3]).toBe("Tell me your shop name");
+    });
+
+    it("still answers a price comment after another campaign's DM", async () => {
+      mockCampaignDmSentRecently.mockImplementation(enquirySentToday);
+      const job = createMockJob();
+      await getProcessor()({ ...job, data: { ...job.data, commentText: "price?" } });
+      expect(mockSendPrivateReply).toHaveBeenCalledTimes(1);
+      expect(mockSendPrivateReply.mock.calls[0][3]).toBe("Tell me your shop name");
+    });
+
+    it("answers the details button after the price reply went out", async () => {
+      mockPrisma.automation.findFirst.mockResolvedValue(enquiry);
+      mockDetailsSentRecently.mockImplementation(async (...args) => args.at(-1) !== "enquiry");
+      await getProcessor()(createMockPostbackJob());
+      expect(mockSendDirectMessage).toHaveBeenCalledTimes(1);
+    });
+
+    it("sends one answer to a DM that matches two campaigns, also on a retry", async () => {
+      await getProcessor()(messageJob("mid_2", "QR price"));
+      expect(mockSendDirectMessage).toHaveBeenCalledTimes(1);
+      expect(mockSendDirectMessage.mock.calls[0][3]).toBe("Tell me your shop name");
+
+      mockSendDirectMessage.mockClear();
+      mockPrisma.dmLog.findUnique.mockImplementation(async ({ where }) =>
+        where.automationId_commentId.automationId === "price" ? { status: "SENT" } : null
+      );
+      await getProcessor()(messageJob("mid_2", "QR price"));
+      expect(mockSendDirectMessage).not.toHaveBeenCalled();
+    });
   });
 
   it("writes the details message for the person on a DM keyword", async () => {

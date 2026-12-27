@@ -70,6 +70,16 @@ describe("checkCampaignMessage", () => {
     expect(checkCampaignMessage("1,120 plants is a lot of salad. Tap below for the details.", opening, BUSINESS)).toBeNull();
   });
 
+  it("keeps prices out of the public reply and the first message", () => {
+    const business = "20 planter tower: ₹4,900\n30 planter tower: Rs. 5,900";
+    for (const kind of ["opening_dm", "public_reply"] as const) {
+      const first = { ...input, kind, template: "Tap below 👇" };
+      expect(checkCampaignMessage("Home towers start at ₹4,900. Tap below.", first, business)).toBe("states a price");
+      expect(checkCampaignMessage("Towers are priced at 5,900. Tap below.", first, business)).toBe("states a price");
+      expect(checkCampaignMessage("The 20 planter tower suits a balcony. Tap below.", first, business)).toBeNull();
+    }
+  });
+
   it("keeps public replies short and free of links", () => {
     const reply = { ...input, kind: "public_reply" as const, template: "Thanks! We've sent you a DM 🌱" };
     expect(checkCampaignMessage("Love that you want a farm, Kiran! Sent you a DM.", reply, BUSINESS)).toBeNull();

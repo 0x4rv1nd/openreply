@@ -74,6 +74,7 @@ import {
   campaignDmSentRecently,
   detailsSentRecently,
   latestCustomerText,
+  onceADayScope,
 } from "./campaign-dedup";
 
 const BACKOFF_DELAYS = [5 * 60 * 1000, 15 * 60 * 1000, 45 * 60 * 1000];
@@ -740,7 +741,15 @@ async function processComment(job: Job<ProcessCommentJob>): Promise<void> {
 
     // Once a day: a second comment from someone this account already messaged
     // gets the public reply only, not the conversation all over again.
-    if (await campaignDmSentRecently(automation.instagramAccountId, commenterId, commentId)) {
+    if (
+      await campaignDmSentRecently(
+        automation.instagramAccountId,
+        commenterId,
+        commentId,
+        undefined,
+        onceADayScope(automation.instagramAccount.username, automation.id)
+      )
+    ) {
       await prisma.dmLog.update({
         where: { automationId_commentId: { automationId: automation.id, commentId } },
         data: {
@@ -1425,7 +1434,14 @@ async function processPostback(job: Job<ProcessPostbackJob>): Promise<void> {
 
   // Once a day: someone who already has the details from this account (a
   // reply to their DM keyword, or an earlier tap) is not sent them again.
-  if (await detailsSentRecently(automation.instagramAccountId, userId)) {
+  if (
+    await detailsSentRecently(
+      automation.instagramAccountId,
+      userId,
+      undefined,
+      onceADayScope(automation.instagramAccount.username, automation.id)
+    )
+  ) {
     console.log(
       `[DM Worker] Details already sent to ${userId} in the last 24 hours; button tap not answered again`
     );
@@ -1667,6 +1683,8 @@ async function processMessage(job: Job<ProcessMessageJob>): Promise<void> {
   // what they asked instead of the template going out again.
   let handToAi = false;
   let campaignSent = false;
+  // One message gets one campaign's answer, also when a retry finds it sent.
+  let answered = false;
 
   for (const automation of automations) {
     const matchResult = automation.matchAnyWord
@@ -1696,6 +1714,7 @@ async function processMessage(job: Job<ProcessMessageJob>): Promise<void> {
       existingLog?.status === "SKIPPED_PLAN_LIMIT" ||
       existingLog?.dmDeliveryUnconfirmed
     ) {
+      if (existingLog.status !== "SKIPPED_PLAN_LIMIT") answered = true;
       continue;
     }
     if (existingLog?.status === "SKIPPED_DEDUP") {
@@ -1715,13 +1734,20 @@ async function processMessage(job: Job<ProcessMessageJob>): Promise<void> {
 
     // Once a day: the details went to this person already, so their keyword
     // ("How much does it cost?") is a question for the AI, not the template.
-    if (!automation.requireFollow && (await detailsSentRecently(automation.instagramAccountId, senderId))) {
+    const onceADay = onceADayScope(automation.instagramAccount.username, automation.id);
+    if (
+      !automation.requireFollow &&
+      ((onceADay && answered) ||
+        (await detailsSentRecently(automation.instagramAccountId, senderId, undefined, onceADay)))
+    ) {
       await prisma.dmLog.upsert({
         where: { automationId_commentId: { automationId: automation.id, commentId: dedupeId } },
         create: {
           ...logBase,
           status: "SKIPPED_DEDUP",
-          errorMessage: "Details already sent in the last 24 hours; the AI answers this message instead",
+          errorMessage: onceADay
+            ? "This message, or this campaign in the last 24 hours, was already answered"
+            : "Details already sent in the last 24 hours; the AI answers this message instead",
         },
         update: {},
       });
@@ -1897,6 +1923,7 @@ async function processMessage(job: Job<ProcessMessageJob>): Promise<void> {
         },
       });
       campaignSent = true;
+      answered = true;
     } catch (error) {
       await releaseWorkspaceDMReservation(
         automation.workspaceId,

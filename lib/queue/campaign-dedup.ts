@@ -1,3 +1,4 @@
+import { isAiDisabledFor } from "@/lib/ai/disabled-accounts";
 import { prisma } from "@/lib/db/client";
 
 // A person gets a campaign's contact details at most once a day per account.
@@ -7,6 +8,19 @@ import { prisma } from "@/lib/db/client";
 
 export const CAMPAIGN_DM_WINDOW_MS =
   Number(process.env.CAMPAIGN_DM_WINDOW_HOURS || 24) * 60 * 60 * 1000;
+
+/**
+ * Which campaign's messages the once-a-day rule counts. Normally every campaign
+ * of the account (undefined), because the AI answers whatever is asked next.
+ * Where the AI is turned off nobody would answer, so each campaign may message
+ * a person once a day: "price?" after the shop details still gets its reply.
+ */
+export function onceADayScope(
+  username: string,
+  automationId: string
+): string | undefined {
+  return isAiDisabledFor(username) ? automationId : undefined;
+}
 
 function sentSince(since: Date) {
   return [
@@ -19,18 +33,20 @@ function sentSince(since: Date) {
  * Whether this person already received a campaign's details (the reveal) from
  * this account within the window: a reply to a DM keyword, a reveal after a
  * button tap, or a comment DM from a campaign without an opening DM, which is
- * itself the details.
+ * itself the details. With an automationId, only that campaign's counts.
  */
 export async function detailsSentRecently(
   instagramAccountId: string,
   userId: string,
-  now = Date.now()
+  now = Date.now(),
+  automationId?: string
 ): Promise<boolean> {
   const since = new Date(now - CAMPAIGN_DM_WINDOW_MS);
   const found = await prisma.dmLog.findFirst({
     where: {
       instagramAccountId,
       commenterId: userId,
+      ...(automationId ? { automationId } : {}),
       AND: [
         { OR: sentSince(since) },
         {
@@ -53,13 +69,15 @@ export async function detailsSentRecently(
 /**
  * Whether this account already sent this person any campaign DM within the
  * window for another comment: a second comment the same day gets the public
- * reply only, not the whole conversation again.
+ * reply only, not the whole conversation again. With an automationId, only
+ * that campaign's DMs count.
  */
 export async function campaignDmSentRecently(
   instagramAccountId: string,
   userId: string,
   exceptCommentId: string,
-  now = Date.now()
+  now = Date.now(),
+  automationId?: string
 ): Promise<boolean> {
   const since = new Date(now - CAMPAIGN_DM_WINDOW_MS);
   const found = await prisma.dmLog.findFirst({
@@ -67,6 +85,7 @@ export async function campaignDmSentRecently(
       instagramAccountId,
       commenterId: userId,
       commentId: { not: exceptCommentId },
+      ...(automationId ? { automationId } : {}),
       OR: sentSince(since),
     },
     select: { id: true },
