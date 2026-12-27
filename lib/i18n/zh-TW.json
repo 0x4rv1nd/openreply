@@ -304,7 +304,7 @@
   "Settings": "設定",
   "API & MCP": "API 與 MCP",
   "Revoke this key? Connected clients will lose access immediately.": "撤銷此金鑰？已連線的用戶端將立即失去存取權限。",
-  "Workspace-scoped, read-only keys. No key can modify campaigns or send messages. Only admins and owners can manage keys.": "金鑰僅能唯讀存取所屬工作區，無法修改行銷活動或傳送訊息。只有管理員與擁有者能管理金鑰。",
+  "Workspace-scoped keys, read-only unless you allow publishing. No key can modify campaigns or send messages. Only admins and owners can manage keys.": "金鑰僅限所屬工作區，除非您允許發佈，否則為唯讀。任何金鑰都無法修改行銷活動或傳送訊息。只有管理員與擁有者能管理金鑰。",
   "Key name": "金鑰名稱",
   "Key lifetime": "金鑰有效期",
   "{days} days": "{days} 天",
@@ -580,5 +580,8 @@
   "All accounts in the workspace": "工作區的所有帳號",
   "a different DM for farm and business enquiries (optional)": "農場與商業詢問專用的另一則私訊（選填）",
   "For example: our commercial team on WhatsApp, +91 ...": "例如：我們的商業團隊 WhatsApp，+91 ...",
-  "Sent instead of the DM above to someone asking about a farm, a business or a large space (about 300 sq ft or more).": "當有人詢問農場、商業用途或較大空間（約 300 平方英尺以上）時，會改送這則訊息，而不是上方的私訊。"
+  "Sent instead of the DM above to someone asking about a farm, a business or a large space (about 300 sq ft or more).": "當有人詢問農場、商業用途或較大空間（約 300 平方英尺以上）時，會改送這則訊息，而不是上方的私訊。",
+  "It can also publish reels publicly, without asking you, on: {targets}": "它也能在不詢問您的情況下公開發佈 Reels 至：{targets}",
+  "Also allow publishing, scheduling and cancelling reels on these accounts (posts:write).": "同時允許在這些帳號發佈、排程與取消 Reels（posts:write）。",
+  "Facebook Pages this key can publish to": "此金鑰可發佈的 Facebook 粉絲專頁"
 }

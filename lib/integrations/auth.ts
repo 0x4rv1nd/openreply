@@ -6,7 +6,7 @@ import { ApiError } from "./http";
 import { SERVICE_SCOPES } from "./scopes";
 export { SERVICE_SCOPES } from "./scopes";
 export type ServiceScope = typeof SERVICE_SCOPES[number];
-export type ServiceContext = { workspaceId: string; keyId: string; scopes: string[]; instagramAccountIds?: string[] };
+export type ServiceContext = { workspaceId: string; keyId: string; scopes: string[]; instagramAccountIds?: string[]; facebookPageIds?: string[] };
 /** Prisma filter limiting rows to the accounts the key may read. */
 export const accountFilter = ({ instagramAccountIds }: ServiceContext) =>
   instagramAccountIds ? { instagramAccountId: { in: instagramAccountIds } } : {};
@@ -48,5 +48,6 @@ export async function authenticateService(request: Request): Promise<ServiceCont
   if (count > 120) throw new ApiError("Rate limit exceeded", 429);
   await prisma.serviceKey.update({ where: { id: key.id }, data: { lastUsedAt: new Date() } });
   return { workspaceId: key.workspaceId, keyId: key.id, scopes: key.scopes,
-    ...(key.instagramAccountIds?.length ? { instagramAccountIds: key.instagramAccountIds } : {}) };
+    ...(key.instagramAccountIds?.length ? { instagramAccountIds: key.instagramAccountIds } : {}),
+    ...(key.facebookPageIds?.length ? { facebookPageIds: key.facebookPageIds } : {}) };
 }

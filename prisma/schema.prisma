@@ -118,6 +118,8 @@ model ServiceKey {
   scopes      String[]
   /// Accounts the key may read. Empty means every account in the workspace.
   instagramAccountIds String[] @default([])
+  /// Facebook Pages a posts:write key may publish to. Empty means none.
+  facebookPageIds String[] @default([])
   expiresAt   DateTime
   revokedAt   DateTime?
   createdAt   DateTime  @default(now())

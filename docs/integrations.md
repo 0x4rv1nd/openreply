@@ -1,4 +1,4 @@
-# Read-only API and MCP
+# API and MCP
 
 Workspace owners and admins can create keys at **API & MCP** (`/integrations`).
 The UI offers 30, 60 or 90 days (default: 30). The API accepts whole days from
@@ -65,6 +65,21 @@ With scope `insights:read`:
   (plus `ads_read` if the Page role comes from a business portfolio). Connect the
   Page again after adding a permission.
 
+With scope `posts:write` (opt in; the holder can publish publicly without a
+person approving each post in OpenReply):
+
+- `list_publish_targets`: the accounts and Facebook Pages the key may use.
+- `create_reel_upload` with `{ "fileName" }`: a one-time link, valid 30 minutes.
+  Send the MP4 or MOV with `curl -T video.mp4 "<uploadUrl>"` (up to 300 MB).
+- `publish_reel` with `{ "mediaId", "caption", "instagramAccounts",
+  "facebookPages", "instagramMode", "scheduledAt" }`: now, or up to 60 days ahead.
+  `instagramMode` is `TRIAL`, `TRIAL_AUTO` or `NORMAL`. One upload makes one post,
+  so repeating a call cannot post twice.
+- `list_posts`: status, links and errors. `cancel_post`: only while `SCHEDULED`.
+
+Such a key must name its Instagram accounts, and reaches only the Facebook Pages
+chosen when it was created. The upload link stops working if the key is revoked.
+
 A key can be limited to chosen Instagram accounts (`instagramAccountIds`), which
 applies to every tool except `competitor_reels`, which reads public data. The API & MCP page always sets it, and can change the
 accounts of an existing key. A key with no list reads the whole workspace.
@@ -72,8 +87,8 @@ accounts of an existing key. A key with no list reads the whole workspace.
 `since` is an ISO date-time. Both tools are read-only and workspace-scoped.
 
 Example safe verification: ask your client to list campaigns, then read one
-campaign's destination URLs without changing anything. There are no mutation,
-activation, publish, account-token or messaging tools in this contribution.
+campaign's destination URLs without changing anything. No tool can change
+campaigns, read account tokens or send messages.
 
 ## REST
 

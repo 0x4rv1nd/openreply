@@ -487,7 +487,7 @@
   "Worker health": "Состояние обработчика",
   "Workspace": "Рабочее пространство",
   "Workspace invitation": "Приглашение в рабочее пространство",
-  "Workspace-scoped, read-only keys. No key can modify campaigns or send messages. Only admins and owners can manage keys.": "Ключи только для чтения, ограниченные рабочим пространством. Ни один ключ не может изменять кампании или отправлять сообщения. Управлять ключами могут только администраторы и владельцы.",
+  "Workspace-scoped keys, read-only unless you allow publishing. No key can modify campaigns or send messages. Only admins and owners can manage keys.": "Ключи ограничены рабочим пространством и доступны только для чтения, если вы не разрешите публикацию. Ни один ключ не может изменять кампании или отправлять сообщения. Управлять ключами могут только администраторы и владельцы.",
   "Write a message": "Напишите сообщение",
   "Write a reply…  (Enter to send, Shift+Enter for a new line)": "Напишите ответ…  (Enter — отправить, Shift+Enter — новая строка)",
   "Writing…": "Пишу…",
@@ -580,5 +580,8 @@
   "All accounts in the workspace": "Все аккаунты рабочего пространства",
   "a different DM for farm and business enquiries (optional)": "другое сообщение для запросов о фермах и бизнесе (необязательно)",
   "For example: our commercial team on WhatsApp, +91 ...": "Например: наша коммерческая команда в WhatsApp, +91 ...",
-  "Sent instead of the DM above to someone asking about a farm, a business or a large space (about 300 sq ft or more).": "Отправляется вместо сообщения выше тем, кто спрашивает о ферме, бизнесе или большой площади (около 300 кв. футов и больше)."
+  "Sent instead of the DM above to someone asking about a farm, a business or a large space (about 300 sq ft or more).": "Отправляется вместо сообщения выше тем, кто спрашивает о ферме, бизнесе или большой площади (около 300 кв. футов и больше).",
+  "It can also publish reels publicly, without asking you, on: {targets}": "Он также сможет публиковать Reels в открытом доступе без вашего подтверждения: {targets}",
+  "Also allow publishing, scheduling and cancelling reels on these accounts (posts:write).": "Также разрешить публиковать, планировать и отменять Reels в этих аккаунтах (posts:write).",
+  "Facebook Pages this key can publish to": "Страницы Facebook, где этот ключ может публиковать"
 }

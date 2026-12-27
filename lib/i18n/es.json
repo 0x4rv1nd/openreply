@@ -487,7 +487,7 @@
   "Worker health": "Estado del worker",
   "Workspace": "Espacio de trabajo",
   "Workspace invitation": "Invitación al espacio de trabajo",
-  "Workspace-scoped, read-only keys. No key can modify campaigns or send messages. Only admins and owners can manage keys.": "Claves de solo lectura limitadas al espacio de trabajo. Ninguna clave puede modificar campañas ni enviar mensajes. Solo los administradores y propietarios pueden gestionar claves.",
+  "Workspace-scoped keys, read-only unless you allow publishing. No key can modify campaigns or send messages. Only admins and owners can manage keys.": "Claves limitadas al espacio de trabajo, de solo lectura salvo que permitas publicar. Ninguna clave puede modificar campañas ni enviar mensajes. Solo los administradores y propietarios pueden gestionar claves.",
   "Write a message": "Escribe un mensaje",
   "Write a reply…  (Enter to send, Shift+Enter for a new line)": "Escribe una respuesta…  (Intro para enviar, Mayús+Intro para una línea nueva)",
   "Writing…": "Escribiendo…",
@@ -580,5 +580,8 @@
   "All accounts in the workspace": "Todas las cuentas del espacio de trabajo",
   "a different DM for farm and business enquiries (optional)": "un DM distinto para consultas de granjas y negocios (opcional)",
   "For example: our commercial team on WhatsApp, +91 ...": "Por ejemplo: nuestro equipo comercial en WhatsApp, +91 ...",
-  "Sent instead of the DM above to someone asking about a farm, a business or a large space (about 300 sq ft or more).": "Se envía en lugar del DM de arriba a quien pregunta por una granja, un negocio o un espacio grande (unos 300 pies cuadrados o más)."
+  "Sent instead of the DM above to someone asking about a farm, a business or a large space (about 300 sq ft or more).": "Se envía en lugar del DM de arriba a quien pregunta por una granja, un negocio o un espacio grande (unos 300 pies cuadrados o más).",
+  "It can also publish reels publicly, without asking you, on: {targets}": "También puede publicar reels públicamente, sin preguntarte, en: {targets}",
+  "Also allow publishing, scheduling and cancelling reels on these accounts (posts:write).": "Permitir también publicar, programar y cancelar reels en estas cuentas (posts:write).",
+  "Facebook Pages this key can publish to": "Páginas de Facebook en las que esta clave puede publicar"
 }
