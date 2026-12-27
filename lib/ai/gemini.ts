@@ -102,7 +102,15 @@ export async function generateJson<T extends z.ZodType>({
     raw = await request("/interactions", apiKey, { model: GEMINI_MODEL, ...body });
   } catch (error) {
     if (!(error instanceof GeminiError) || !error.retryable) throw error;
-    raw = await request("/interactions", apiKey, { model: FALLBACK_MODEL, ...body });
+    // The older model rejects thinking_level "low" (its smallest thinking
+    // budget is larger), so it keeps its own default.
+    const { thinking_level: _level, ...fallbackConfig } = body.generation_config;
+    void _level;
+    raw = await request("/interactions", apiKey, {
+      model: FALLBACK_MODEL,
+      ...body,
+      generation_config: fallbackConfig,
+    });
   }
 
   const interaction = interactionSchema.safeParse(raw);

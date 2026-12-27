@@ -26,6 +26,10 @@ it("uses the backup model when the first is busy", async () => {
   fetchMock.mockResolvedValueOnce(new Response("", { status: 503 })).mockResolvedValueOnce(ok('{"a":2}'));
   expect(await run()).toEqual({ a: 2 });
   expect(sent(1).model).not.toBe(sent(0).model);
+  // The backup model refuses thinking_level "low" with a 400.
+  expect(sent(0).generation_config.thinking_level).toBe("low");
+  expect(sent(1).generation_config.thinking_level).toBeUndefined();
+  expect(sent(1).generation_config.max_output_tokens).toBe(4000);
 });
 
 it("does not retry a rejected key, and reports limits as retryable", async () => {

@@ -16,7 +16,10 @@ import {
   buildCampaignSystemPrompt,
   checkCampaignMessage,
   isCommercialEnquiry,
+  linesToCopy,
   personalizeCampaignMessage,
+  scriptHint,
+  separateCopiedLines,
   postCaptionFor,
 } from "@/lib/ai/campaign-message";
 
@@ -116,6 +119,35 @@ describe("personalizeCampaignMessage", () => {
     process.env.AI_CAMPAIGN_MESSAGES = "off";
     await expect(personalizeCampaignMessage(input)).resolves.toBeNull();
     expect(m.prisma.aiSettings.findUnique).not.toHaveBeenCalled();
+  });
+});
+
+describe("lines the AI copies as they are", () => {
+  it("picks the lines with a link, a number, the bio or a note", () => {
+    const template =
+      "💬 Chat with us on WhatsApp: https://wa.me/919380360225\n(you'll see our name as Urban Hydro Towers)\n\n📞 Call us on: +91 9380360225\n\n🔗 Click the link in our bio\nThanks!";
+    expect(linesToCopy(template)).toEqual([
+      "💬 Chat with us on WhatsApp: https://wa.me/919380360225",
+      "(you'll see our name as Urban Hydro Towers)",
+      "📞 Call us on: +91 9380360225",
+      "🔗 Click the link in our bio",
+    ]);
+  });
+});
+
+describe("layout and language", () => {
+  it("puts a copied line that ran on after a sentence on its own line", () => {
+    const template = "💬 WhatsApp: https://wa.me/919380360225\n🔗 Click the link in our bio";
+    expect(
+      separateCopiedLines("Rahul, the 40 planter is ₹6,900. 💬 WhatsApp: https://wa.me/919380360225 🔗 Click the link in our bio Which city?", template)
+    ).toBe("Rahul, the 40 planter is ₹6,900.\n💬 WhatsApp: https://wa.me/919380360225\n🔗 Click the link in our bio\nWhich city?");
+  });
+
+  it("notices Hindi typed in English letters", () => {
+    expect(scriptHint("kitne ka hai bhai")).toMatch(/English letters/);
+    expect(scriptHint("40 wala kitne ka hai")).toMatch(/English letters/);
+    expect(scriptHint("How much for the 40 plant tower?")).toBeNull();
+    expect(scriptHint("Farm")).toBeNull();
   });
 });
 

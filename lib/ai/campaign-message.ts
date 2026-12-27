@@ -35,9 +35,9 @@ const phonesIn = (text: string) =>
 
 const GOALS: Record<CampaignMessageKind, string> = {
   public_reply: `A public reply under their comment, seen by everyone. One short sentence, under ${MAX_PUBLIC_REPLY_CHARS} characters, that reacts to what they wrote and says we have sent them a message (they may need to check message requests). No prices, links or phone numbers.`,
-  opening_dm: `The first private message after their comment. A button under it opens the details, so end by asking them to tap the button below. Make it personal to their comment and the post, 1 to 3 short sentences, under 400 characters. Mention that the details come on WhatsApp if the team's message does. No prices, links or phone numbers here.`,
-  dm: `The private message that answers their comment. Keep every link, phone number and instruction from the team's message, exactly as written. Add one personal line about what they asked and one question that moves the sale forward. Under 700 characters. Put each link on its own line.`,
-  reveal: `The message with the contact details they asked for. Keep every link, phone number and instruction from the team's message, exactly as written (for example "click the link in our bio"). Open with one personal line about what they asked, then the details, then one question that moves the sale forward. Under 700 characters. Put each link and number on its own line.`,
+  opening_dm: `The first private message after their comment. A button under it opens the details, so end by asking them to tap the button below. Make it personal to their comment and the post, 1 to 3 short sentences, under 400 characters. Figures in the post describe the post, not the customer: never say they have that space or need. Mention that the details come on WhatsApp if the team's message does. No prices, links or phone numbers here.`,
+  dm: `The private message that answers their comment. Copy every line in lines_to_copy_exactly into the message exactly as written, each on its own line. Add one personal line about what they asked and one question that moves the sale forward. Under 700 characters. Put each link on its own line.`,
+  reveal: `The message with the contact details they asked for. Copy every line in lines_to_copy_exactly into the message exactly as written, each on its own line. Open with one personal line about what they asked, then the details, then one question that moves the sale forward. Under 700 characters. Put each link and number on its own line.`,
 };
 
 const messageSchema = z.object({
@@ -64,11 +64,11 @@ export function isCommercialEnquiry(text: string | null | undefined): boolean {
 const ROUTING_RULE = `The team has two messages. Pick the audience:
 - "commercial": a farm, a business or commercial setup, a greenhouse or polyhouse, a project, or a space of about 300 sq ft (28 square metres) or more.
 - "home": a home, flat, balcony or terrace, a single kit, or anything unclear.
-Then write the message from the team message for that audience, keeping its contact details and instructions.`;
+Then write the message from the team message for that audience, and copy that audience's lines_to_copy_exactly.`;
 
 // Stock phrases that make a message read like a bot or a form letter.
 const STOCK_PHRASES =
-  /thank you for (?:your interest|contacting)|we will share the detailed information|dear (?:customer|sir|madam)|\bkindly\b|feel free|great question|happy to (?:help|assist)|hope this helps|for all your .* needs/i;
+  /thanks? (?:you )?for (?:your interest|showing interest|contacting|reaching out)|we will share the detailed information|dear (?:customer|sir|madam)|\bkindly\b|feel free|great question|happy to (?:help|assist)|hope this helps|for all your .* needs/i;
 
 export interface CampaignMessageInput {
   /** The Instagram account the message is sent from. */
@@ -121,6 +121,49 @@ Rules for facts:
 - Write the message itself: no quotes around it, no notes to the team.
 
 ${UNTRUSTED_INPUT_RULE}`;
+}
+
+/**
+ * The lines of a team message that carry a link, a number or an instruction
+ * the customer needs ("Click the link in our bio", "(you'll see our name as
+ * ...)"): the AI copies them as they are and writes the rest.
+ */
+export function linesToCopy(template: string): string[] {
+  return template
+    .split("\n")
+    .map((line) => line.trim())
+    .filter(
+      (line) =>
+        urlsIn(line).length > 0 ||
+        phonesIn(line).length > 0 ||
+        /\bbio\b/i.test(line) ||
+        /^\(.*\)$/.test(line)
+    );
+}
+
+/** Puts each copied contact line on a line of its own, as the team wrote it. */
+export function separateCopiedLines(draft: string, template: string): string {
+  let text = draft;
+  for (const line of linesToCopy(template)) {
+    const at = text.indexOf(line);
+    if (at > 0 && text[at - 1] !== "\n") text = `${text.slice(0, at).trimEnd()}\n${text.slice(at)}`;
+    const end = text.indexOf(line) + line.length;
+    if (end > line.length - 1 && end < text.length && text[end] !== "\n")
+      text = `${text.slice(0, end)}\n${text.slice(end).trimStart()}`;
+  }
+  return text;
+}
+
+// Common words of Hindi and Marathi typed in English letters.
+const ROMAN_HINDI =
+  /\b(hai|hain|kya|kitne|kitna|kitni|bhai|bhaiya|chahiye|mujhe|hamko|humko|kaise|kaisa|karna|karte|hoga|milega|wala|wali|aur|nahi|kar|sakte|kuch|batao|bataiye|ahe|kay|kiti|pahije|aahe)\b/gi;
+
+/** "Hindi in English letters" when that is how the customer wrote, else null. */
+export function scriptHint(text: string | null | undefined): string | null {
+  const words = (text ?? "").match(ROMAN_HINDI) ?? [];
+  return words.length >= 2 || (words.length === 1 && (text ?? "").split(/\s+/).length <= 4)
+    ? "They wrote Hindi or Marathi in English letters: write the whole message that way too, keeping the copied lines as they are."
+    : null;
 }
 
 /** Why an AI draft cannot be sent, or null when it is fine. */
@@ -198,10 +241,21 @@ export async function personalizeCampaignMessage(
       where_they_wrote: input.where,
       what_they_wrote: (input.customerText ?? "").slice(0, 1000) || null,
       post_they_commented_on: (input.postCaption ?? "").slice(0, 600) || null,
+      language: scriptHint(input.customerText),
       button_label: input.buttonLabel ?? null,
       ...(routed
-        ? { team_message_for_home: input.template, team_message_for_commercial: input.commercialTemplate }
-        : { team_message_for_everyone: input.template }),
+        ? {
+            team_message_for_home: input.template,
+            lines_to_copy_exactly_for_home: linesToCopy(input.template),
+            team_message_for_commercial: input.commercialTemplate,
+            lines_to_copy_exactly_for_commercial: linesToCopy(input.commercialTemplate as string),
+          }
+        : {
+            team_message_for_everyone: input.template,
+            ...(input.kind === "dm" || input.kind === "reveal"
+              ? { lines_to_copy_exactly: linesToCopy(input.template) }
+              : {}),
+          }),
     });
     const system = buildCampaignSystemPrompt(input.account.username, settings.businessInfo, input.kind, routed);
     const apiKey = decryptToken(settings.apiKey);
@@ -216,16 +270,16 @@ export async function personalizeCampaignMessage(
         generateJson({
           apiKey,
           system,
-          input: `Details as JSON:\n${facts}\n\nWrite the message for this customer.${feedback}`,
+          input: `Details as JSON:\n${facts}\n\nWrite the message for this customer, in the language and script of what_they_wrote.${feedback}`,
           schema: routed ? routedSchema : messageSchema,
         }),
         left
       );
-      const message = result.message.trim().replace(/^"|"$/g, "");
       const template =
         routed && "audience" in result && result.audience === "commercial"
           ? (input.commercialTemplate as string)
           : input.template;
+      const message = separateCopiedLines(result.message.trim().replace(/^"|"$/g, ""), template);
       const problem = checkCampaignMessage(message, { ...input, template }, settings.businessInfo);
       if (!problem) return message;
       console.log(`[AI campaign] ${input.kind} for @${input.account.username} rejected (${problem})`);
