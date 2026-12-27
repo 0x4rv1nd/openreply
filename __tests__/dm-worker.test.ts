@@ -1012,27 +1012,70 @@ describe("DM Worker — Full Pipeline", () => {
 });
 
 describe("DM Worker — one private reply per comment", () => {
-  it("should skip a campaign when another already used the comment's private reply", async () => {
+  it("should skip a campaign, public reply included, when another already answered the comment", async () => {
+    const { sendCommentReply } = await import("@/lib/meta/client");
+    mockPrisma.automation.findMany.mockResolvedValue([
+      { ...mockAutomation, publicReplyEnabled: true, publicReplyMessages: ["Just messaged you!"] },
+    ]);
     mockPrisma.dmLog.findFirst.mockImplementation(
-      async (args: { where?: { status?: string } } = {}) =>
-        args.where?.status === "SENT"
-          ? { automation: { name: "openreply 1" } }
-          : { commenterName: "commenter_user" }
+      async (args: { where?: { OR?: unknown[] } } = {}) =>
+        args.where?.OR ? { automation: { name: "openreply 1" } } : null
     );
 
     const processor = getProcessor();
     await processor(createMockJob());
 
+    expect(sendCommentReply).not.toHaveBeenCalled();
     expect(mockSendPrivateReply).not.toHaveBeenCalled();
     expect(mockReserveWorkspaceDMSend).not.toHaveBeenCalled();
-    expect(mockPrisma.dmLog.update).toHaveBeenCalledWith(
+    expect(mockPrisma.dmLog.upsert).toHaveBeenCalledWith(
       expect.objectContaining({
-        data: expect.objectContaining({
+        create: expect.objectContaining({
           status: "SKIPPED_DEDUP",
           errorMessage: expect.stringContaining("openreply 1"),
         }),
       })
     );
+  });
+
+  it("answers a comment that matches two campaigns once", async () => {
+    const { sendCommentReply } = await import("@/lib/meta/client");
+    vi.mocked(sendCommentReply).mockResolvedValue({ id: "public-reply" });
+    mockPrisma.automation.findMany.mockResolvedValue([
+      { ...mockAutomation, id: "enquiry", publicReplyEnabled: true, publicReplyMessages: ["Sent!"] },
+      { ...mockAutomation, id: "price", name: "Price", publicReplyEnabled: true, publicReplyMessages: ["Messaged you!"] },
+    ]);
+    // The database as the first campaign leaves it: its log answered the comment.
+    const answered = new Set<string>();
+    mockPrisma.dmLog.update.mockImplementation(async ({ where, data }) => {
+      if (data.publicReplySentAt || data.status === "SENT") answered.add(where.automationId_commentId.automationId);
+      return {};
+    });
+    mockPrisma.dmLog.findFirst.mockImplementation(async (args: { where?: { OR?: unknown[]; automationId?: { not: string } } } = {}) => {
+      if (!args.where?.OR) return null;
+      const others = [...answered].filter((id) => id !== args.where?.automationId?.not);
+      return others.length ? { automation: { name: "Enquiry" } } : null;
+    });
+
+    await getProcessor()(createMockJob());
+
+    expect(sendCommentReply).toHaveBeenCalledTimes(1);
+    expect(vi.mocked(sendCommentReply).mock.calls[0][2]).toBe("Sent!");
+    expect(mockSendPrivateReply).toHaveBeenCalledTimes(1);
+  });
+
+  it("still retries its own unfinished comment when another campaign also logged it", async () => {
+    mockPrisma.dmLog.findUnique.mockResolvedValue({ status: "SENT", publicReplySentAt: null });
+    const { sendCommentReply } = await import("@/lib/meta/client");
+    vi.mocked(sendCommentReply).mockResolvedValue({ id: "public-reply" });
+    mockPrisma.automation.findMany.mockResolvedValue([
+      { ...mockAutomation, publicReplyEnabled: true, publicReplyMessages: ["Sent!"] },
+    ]);
+    mockPrisma.dmLog.findFirst.mockResolvedValue({ automation: { name: "other" } });
+
+    await getProcessor()(createMockJob());
+
+    expect(sendCommentReply).toHaveBeenCalledTimes(1);
   });
 
   it("should not fall back to a plain-text private reply when the window is the problem", async () => {

@@ -565,6 +565,45 @@ async function processComment(job: Job<ProcessCommentJob>): Promise<void> {
       continue;
     }
 
+    // One comment gets one answer. When several campaigns match it, or the
+    // comment arrives again later, the first campaign that answered it (public
+    // reply or DM) is the only one; a second "we've messaged you" would be
+    // untrue, since Instagram allows one private reply per comment.
+    const startedHere =
+      alreadyDmd || alreadyPublicReplied || existingLog?.publicReplyDeliveryUnconfirmed || existingLog?.dmDeliveryUnconfirmed;
+    if (!startedHere) {
+      const answeredBy = await prisma.dmLog.findFirst({
+        where: {
+          commentId,
+          automationId: { not: automation.id },
+          OR: [
+            { publicReplySentAt: { not: null } },
+            { publicReplyDeliveryUnconfirmed: true },
+            { status: "SENT" },
+            { dmDeliveryUnconfirmed: true },
+          ],
+        },
+        select: { automation: { select: { name: true } } },
+      });
+      if (answeredBy) {
+        const errorMessage = `Another campaign (${answeredBy.automation?.name ?? "unknown"}) already answered this comment`;
+        await prisma.dmLog.upsert({
+          where: { automationId_commentId: { automationId: automation.id, commentId } },
+          create: {
+            workspaceId: automation.workspaceId,
+            automationId: automation.id,
+            instagramAccountId: automation.instagramAccountId,
+            commenterId, commenterName, commentText, commentId,
+            matchedKeyword: matchResult.matchedKeyword,
+            status: "SKIPPED_DEDUP",
+            errorMessage,
+          },
+          update: { status: "SKIPPED_DEDUP", matchedKeyword: matchResult.matchedKeyword, errorMessage },
+        });
+        continue;
+      }
+    }
+
     if (!hasInstagramCredentials(automation.instagramAccount)) {
       await prisma.dmLog.upsert({
         where: {
@@ -715,8 +754,9 @@ async function processComment(job: Job<ProcessCommentJob>): Promise<void> {
     // campaigns, or an any-post campaign overlapping a post-specific one), only
     // the first can deliver; the rest would fail with "The comment is invalid
     // for a private reply". Skip them explicitly instead of burning an API call
-    // and logging a failure the user can do nothing about. The public reply
-    // above still goes out per campaign — only the DM leg is deduped.
+    // and logging a failure the user can do nothing about. (A comment another
+    // campaign already answered is skipped before its public reply, above;
+    // this catches campaigns that both posted a public reply earlier.)
     const privateReplyUsedBy = await prisma.dmLog.findFirst({
       where: {
         commentId,
