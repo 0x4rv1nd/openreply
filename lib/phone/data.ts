@@ -10,6 +10,8 @@ const TAP = "(button tap)";
 const DAY = 86_400_000;
 const PAGE = 30;
 const STUCK_MS = 15 * 60_000;
+/** Repeat messages were fixed at this moment (0ef325f). Older ones need no action, so they are not listed. */
+export const REPEATS_FIXED_AT = new Date("2026-12-27T04:22:00Z");
 
 /** Plain words for a stored error, which may be Meta's own, in any language. */
 export function explainError(error: string | null) {
@@ -129,7 +131,7 @@ export async function getOverview(workspaceId: string, { days, zone }: { days: n
     if (row.status === "PENDING" && now.getTime() - row.createdAt.getTime() > STUCK_MS) logIssue(row, "DM is stuck", "It has been waiting for more than 15 minutes.");
     if (row.publicReplyError && !row.publicReplySentAt) logIssue(row, "Public reply not posted", explainError(row.publicReplyError), "r");
   }
-  for (const { row, what } of findDuplicates(allLogs)) if (labels.includes(dayOf(row.createdAt))) logIssue(row, "Duplicate message", what, "d");
+  for (const { row, what } of findDuplicates(allLogs)) if (row.createdAt >= REPEATS_FIXED_AT && labels.includes(dayOf(row.createdAt))) logIssue(row, "Duplicate message", what, "d");
   for (const row of ai) issues.push({
     id: row.id, at: row.createdAt.toISOString(), account: username.get(row.instagramAccountId) ?? "", user: people.get(row.senderId) ?? null,
     title: row.status === "FAILED" ? "AI could not reply" : "Needs your reply", detail: `They wrote: “${row.messageText.slice(0, 200)}”`,
