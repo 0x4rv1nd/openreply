@@ -40,6 +40,7 @@ import {
   createInstagramContext,
   type InstagramContext,
 } from "@/lib/instagram/provider";
+import { matchComment } from "@/lib/utils/campaign-match";
 import { matchKeywords } from "@/lib/utils/keyword-matcher";
 
 // Only consider comments from the last few days — older ones are outside
@@ -296,13 +297,7 @@ async function sweepCampaign({
       const authorId = c.from?.id;
       if (!authorId || authorId === account.instagramId) return false;
 
-      const matched = automation.matchAnyWord
-        ? true
-        : matchKeywords(
-            c.text ?? "",
-            automation.keywords,
-            automation.wholeWordMatch
-          ).matched;
+      const matched = matchComment(automation, c.text ?? "", Boolean(c.parent_id)).matched;
       if (!matched) return false;
       stat.matched += 1;
 
@@ -368,6 +363,7 @@ async function sweepCampaign({
           automation.postId && mediaId !== automation.postId
             ? automation.postId
             : undefined,
+        isThreadReply: c.parent_id ? true : undefined,
         source: "POLLING",
       });
       stat.enqueued += 1;

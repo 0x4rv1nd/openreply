@@ -33,6 +33,8 @@ export interface ProcessCommentJob {
   // Set when the comment came from an ad: the organic post the ad was made
   // from. Campaigns are bound to that post, so both ids have to be matched.
   originalMediaId?: string;
+  // A reply inside a comment thread, not a comment on the post itself.
+  isThreadReply?: boolean;
   requeueAttempt?: number;
   // Set when pacing (COMMENT_DM_MAX_PER_HOUR) held the comment: the send slot
   // it was scheduled for, in ms since epoch. Arriving at it sends right away.

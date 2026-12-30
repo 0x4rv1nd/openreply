@@ -456,6 +456,18 @@ describe("DM Worker — Full Pipeline", () => {
     expect(mockReserveWorkspaceDMSend).not.toHaveBeenCalled();
   });
 
+  it("answers any top-level comment, but not a thread reply, in any-comment mode", async () => {
+    mockPrisma.automation.findMany.mockResolvedValue([{ ...mockAutomation, matchAnyWord: true }]);
+    mockMatchKeywords.mockReturnValue({ matched: false, matchedKeyword: null });
+    const processor = getProcessor();
+
+    await processor(createMockJob({ ...mockJobData, commentText: "thanks", isThreadReply: true }));
+    expect(mockSendPrivateReply).not.toHaveBeenCalled();
+
+    await processor(createMockJob({ ...mockJobData, commentText: "🔥" }));
+    expect(mockSendPrivateReply).toHaveBeenCalledTimes(1);
+  });
+
   it("should skip duplicate comments already sent", async () => {
     mockPrisma.dmLog.findUnique.mockResolvedValue({
       id: "existing_log",
@@ -1586,6 +1598,16 @@ describe("DM Worker — DM keyword trigger", () => {
     expect(mockProcessAiReply).toHaveBeenCalledWith(
       expect.objectContaining({ messageId: "mid_abc", messageText: "hello there" })
     );
+  });
+
+  it("leaves other DMs to the AI when an any-comment campaign has keywords", async () => {
+    mockPrisma.automation.findMany.mockResolvedValue([{ ...dmTriggerAutomation, matchAnyWord: true }]);
+    mockMatchKeywords.mockReturnValue({ matched: false, matchedKeyword: null });
+
+    await getProcessor()(createMockMessageJob({ messageText: "is the pump included?" }));
+
+    expect(mockSendDirectMessage).not.toHaveBeenCalled();
+    expect(mockProcessAiReply).toHaveBeenCalled();
   });
 
   it("should keep the AI out of messages a campaign answers, or already answered", async () => {

@@ -60,6 +60,17 @@ describe("verifyWebhookSignature", () => {
 });
 
 describe("parseCommentEvents", () => {
+  it("marks replies inside a thread", () => {
+    const value = { id: "c1", text: "thanks", from: { id: "u1" }, media: { id: "m1" } };
+    const parse = (v: object) =>
+      parseCommentEvents({
+        object: "instagram",
+        entry: [{ id: "page_123", time: 1, changes: [{ field: "comments", value: v as typeof value }] }],
+      })[0].isThreadReply;
+    expect(parse(value)).toBeUndefined();
+    expect(parse({ ...value, parent_id: "c0" })).toBe(true);
+  });
+
   it("should parse a valid comment event", () => {
     const payload = {
       object: "instagram",

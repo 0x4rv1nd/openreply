@@ -45,6 +45,8 @@ export interface WebhookCommentEvent {
    * matching has to consider it as well as mediaId.
    */
   originalMediaId?: string;
+  /** Set when the comment is a reply inside a thread. */
+  isThreadReply?: boolean;
 }
 
 interface WebhookEntry {
@@ -55,6 +57,7 @@ interface WebhookEntry {
     value: {
       id?: string;
       comment_id?: string;
+      parent_id?: string;
       text?: string;
       from?: {
         id?: string;
@@ -154,6 +157,7 @@ export function parseCommentEvents(payload: WebhookPayload): WebhookCommentEvent
         commenterName: value.from?.username,
         mediaId,
         originalMediaId,
+        ...(value.parent_id ? { isThreadReply: true } : {}),
       });
     }
   }

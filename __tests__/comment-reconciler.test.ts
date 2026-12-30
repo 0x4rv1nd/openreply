@@ -162,6 +162,27 @@ describe("replies already posted by the owner", () => {
   });
 });
 
+describe("any-comment campaigns", () => {
+  it("picks up every comment, but only keyword replies inside a thread", async () => {
+    queueAdd.mockReset();
+    const [campaign] = await mockPrisma.automation.findMany();
+    mockPrisma.automation.findMany.mockResolvedValueOnce([
+      { ...campaign, matchAnyWord: true, wholeWordMatch: true },
+    ]);
+    mockPrisma.dmLog.findMany.mockResolvedValue([]);
+    readComments.mockResolvedValue([
+      comment("emoji", "🔥"),
+      comment("thanks", "thanks", "reader", "emoji"),
+      comment("asks", "AI please", "reader", "emoji"),
+    ]);
+    await reconcileComments();
+    expect(queueAdd.mock.calls.map(([, d]) => [d.commentId, d.isThreadReply])).toEqual([
+      ["emoji", undefined],
+      ["asks", true],
+    ]);
+  });
+});
+
 describe("fallback comment reply", () => {
   beforeEach(() => {
     reply.mockReset();

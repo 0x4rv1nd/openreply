@@ -39,7 +39,7 @@ import {
   hasInstagramCredentials,
   type InstagramContext,
 } from "@/lib/instagram/provider";
-import { matchKeywords } from "@/lib/utils/keyword-matcher";
+import { matchComment, matchMessage } from "@/lib/utils/campaign-match";
 import {
   ACCOUNT_BLOCK_PAUSE_MS,
   pauseDMSends,
@@ -519,14 +519,8 @@ async function processComment(job: Job<ProcessCommentJob>): Promise<void> {
   const captionOfPost = () => (caption ??= postCaptionFor(originalMediaId ?? mediaId));
 
   for (const automation of automations) {
-    // "Any word" campaigns fire on every comment; otherwise require a keyword hit.
-    const matchResult = automation.matchAnyWord
-      ? { matched: true, matchedKeyword: null }
-      : matchKeywords(
-          commentText,
-          automation.keywords,
-          automation.wholeWordMatch
-        );
+    // "Any word" campaigns fire on every top-level comment; otherwise require a keyword hit.
+    const matchResult = matchComment(automation, commentText, job.data.isThreadReply);
 
     if (!matchResult.matched) {
       continue;
@@ -1727,13 +1721,7 @@ async function processMessage(job: Job<ProcessMessageJob>): Promise<void> {
   let answered = false;
 
   for (const automation of automations) {
-    const matchResult = automation.matchAnyWord
-      ? { matched: true, matchedKeyword: null }
-      : matchKeywords(
-          messageText,
-          automation.keywords,
-          automation.wholeWordMatch
-        );
+    const matchResult = matchMessage(automation, messageText);
 
     if (!matchResult.matched) continue;
     campaignMatched = true;

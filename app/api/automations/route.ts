@@ -512,9 +512,10 @@ export async function PATCH(request: NextRequest) {
     }
   }
 
-  // Keep dependent fields consistent: any-word clears keywords; a disabled
-  // opening DM clears its message and button.
-  if (automationData.matchAnyWord === true) automationData.keywords = [];
+  // Keep dependent fields consistent: any-word keeps the stored keywords, which
+  // still decide which DMs trigger the campaign; a disabled opening DM clears
+  // its message and button.
+  if (automationData.matchAnyWord === true) delete automationData.keywords;
   if (automationData.commercialDmMessage !== undefined)
     automationData.commercialDmMessage = automationData.commercialDmMessage?.trim() || null;
   if (automationData.openingDmEnabled === false) {
