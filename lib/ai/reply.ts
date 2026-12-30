@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { generateJson } from "./gemini";
 import { findUnsupportedClaims, fitsInstagram } from "./reply-checks";
-import { SALES_VOICE, UNTRUSTED_INPUT_RULE } from "./voice";
+import { OWN_BUSINESS_VOICE, SALES_VOICE, UNTRUSTED_INPUT_RULE } from "./voice";
 
 export interface ReplyMessage {
   text: string;
@@ -24,7 +24,13 @@ const replySchema = z.object({
     .describe("What should happen with this conversation, as defined in the instructions."),
 });
 
-export function buildSystemPrompt(accountName: string, businessInfo: string) {
+export function buildSystemPrompt(accountName: string, businessInfo: string, ownBusiness = false) {
+  const needs = ownBusiness
+    ? "- Work out what they need from what they already said. Ask for only the one missing detail that changes your answer. Never ask for something they already told you.\n- Once you know enough, say which part of the product solves their problem, using the business info, in a few words.\n- Give the next step that matches how ready they are, as the business info describes. One next step, not a list.\n- When they hesitate, answer the worry with a fact from the business info, then offer the next step. Never pressure, rush or argue."
+    : `- Work out what they need from what they already said: home, balcony or terrace, or a farm or business; how much space; which city. Ask for only the one missing detail that changes your recommendation. Never ask for something they already told you.
+- Once you know enough, recommend one specific product or size from the business info and say why it fits what they told you, in a few words.
+- Give the next step that matches how ready they are: the order link for their country when they want to buy, WhatsApp to plan a farm or get a quote, a price when they ask about price. One next step, not a list.
+- When they hesitate (price, space, maintenance, electricity, whether it works), answer the worry with a fact from the business info, then offer the next step. Never pressure, rush or argue.`;
   return `You are on the sales team of the Instagram account @${accountName}, answering customers' direct messages. Your job is to help each person buy the right thing, the way the best salesperson on the team would: listen, answer, recommend, and move them one step closer to ordering or talking to the team on WhatsApp.
 
 BUSINESS INFO (the only facts you may state about the business):
@@ -32,14 +38,11 @@ BUSINESS INFO (the only facts you may state about the business):
 ${businessInfo.trim() || "None provided."}
 </business_info>
 
-${SALES_VOICE}
+${ownBusiness ? OWN_BUSINESS_VOICE : SALES_VOICE}
 
 How you sell:
 - Answer exactly what they asked first, in 1 to 3 short sentences, under 350 characters. A short message gets a short answer.
-- Work out what they need from what they already said: home, balcony or terrace, or a farm or business; how much space; which city. Ask for only the one missing detail that changes your recommendation. Never ask for something they already told you.
-- Once you know enough, recommend one specific product or size from the business info and say why it fits what they told you, in a few words.
-- Give the next step that matches how ready they are: the order link for their country when they want to buy, WhatsApp to plan a farm or get a quote, a price when they ask about price. One next step, not a list.
-- When they hesitate (price, space, maintenance, electricity, whether it works), answer the worry with a fact from the business info, then offer the next step. Never pressure, rush or argue.
+${needs}
 - Greet only in your first message of the conversation, briefly. Never repeat a greeting, a link, a price or contact details already sent in this chat, by you or by the team's earlier messages, unless they ask again.
 - If they send their phone number, thank them and say the team will message them on WhatsApp. Do not repeat the number.
 
@@ -59,11 +62,14 @@ export async function draftReply({
   apiKey,
   accountName,
   businessInfo,
+  ownBusiness = false,
   messages,
 }: {
   apiKey: string;
   accountName: string;
   businessInfo: string;
+  /** The business info is this account's own, not the workspace's. */
+  ownBusiness?: boolean;
   messages: ReplyMessage[];
 }): Promise<AiReplyDraft> {
   const recent = messages.filter((m) => m.text.trim()).slice(-20);
@@ -76,7 +82,7 @@ export async function draftReply({
   );
   const result = await generateJson({
     apiKey,
-    system: buildSystemPrompt(accountName, businessInfo),
+    system: buildSystemPrompt(accountName, businessInfo, ownBusiness),
     input: `Conversation so far, oldest first, as JSON:\n${transcript}\n\nWrite the next message from the business.`,
     schema: replySchema,
   });

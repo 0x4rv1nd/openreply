@@ -66,7 +66,9 @@ export async function processAiReply(data: ProcessMessageJob): Promise<void> {
 
   const { workspaceId } = account;
   const settings = await prisma.aiSettings.findUnique({ where: { workspaceId } });
-  if (settings?.mode !== "AUTO" || !settings.businessInfo.trim()) return;
+  const ownInfo = account.aiBusinessInfo?.trim();
+  const businessInfo = ownInfo || settings?.businessInfo.trim();
+  if (settings?.mode !== "AUTO" || !businessInfo) return;
 
   // Claim the message before doing anything else. A crash after this point
   // leaves it unanswered, which is better than answering it twice.
@@ -222,7 +224,8 @@ export async function processAiReply(data: ProcessMessageJob): Promise<void> {
     const draft = await draftReply({
       apiKey: decryptToken(settings.apiKey),
       accountName: account.username,
-      businessInfo: settings.businessInfo,
+      businessInfo,
+      ownBusiness: Boolean(ownInfo),
       messages: thread,
     });
     reply = draft.reply;

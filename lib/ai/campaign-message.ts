@@ -4,7 +4,7 @@ import { decryptToken } from "@/lib/meta/oauth";
 import { isAiDisabledFor } from "./disabled-accounts";
 import { generateJson } from "./gemini";
 import { findUnsupportedClaims, fitsInstagram } from "./reply-checks";
-import { SALES_VOICE, UNTRUSTED_INPUT_RULE } from "./voice";
+import { OWN_BUSINESS_VOICE, SALES_VOICE, UNTRUSTED_INPUT_RULE } from "./voice";
 
 // Campaign messages written for the person instead of sent as the same
 // template to everyone. The template still decides what the message must do
@@ -84,9 +84,16 @@ Then write the message from the team message for that audience, and copy that au
 const STOCK_PHRASES =
   /thanks? (?:you )?for (?:your interest|showing interest|contacting|reaching out)|we will share the detailed information|dear (?:customer|sir|madam)|\bkindly\b|feel free|great question|happy to (?:help|assist)|hope this helps|for all your .* needs/i;
 
+interface CampaignAccount {
+  username: string;
+  workspaceId: string;
+  /** Set when the account is a different business from the workspace's own. */
+  aiBusinessInfo?: string | null;
+}
+
 export interface CampaignMessageInput {
   /** The Instagram account the message is sent from. */
-  account: { username: string; workspaceId: string };
+  account: CampaignAccount;
   kind: CampaignMessageKind;
   /** The team's message for everyone: the facts and links to keep. */
   template: string;
@@ -101,21 +108,23 @@ export interface CampaignMessageInput {
   commercialTemplate?: string | null;
 }
 
-async function aiSettingsFor(account: { username: string; workspaceId: string }) {
+async function aiSettingsFor(account: CampaignAccount) {
   if ((process.env.AI_CAMPAIGN_MESSAGES ?? "on").toLowerCase() === "off") return null;
   if (isAiDisabledFor(account.username)) return null;
   const settings = await prisma.aiSettings.findUnique({
     where: { workspaceId: account.workspaceId },
   });
-  if (settings?.mode !== "AUTO" || !settings.businessInfo.trim() || !settings.apiKey) return null;
-  return settings;
+  const businessInfo = account.aiBusinessInfo?.trim() || settings?.businessInfo.trim();
+  if (settings?.mode !== "AUTO" || !businessInfo || !settings.apiKey) return null;
+  return { apiKey: settings.apiKey, businessInfo };
 }
 
 export function buildCampaignSystemPrompt(
   accountName: string,
   businessInfo: string,
   kind: CampaignMessageKind,
-  routed = false
+  routed = false,
+  ownBusiness = false
 ) {
   return `You write Instagram messages for @${accountName}, one customer at a time, on behalf of the sales team.
 
@@ -124,7 +133,7 @@ BUSINESS INFO (the only facts you may state about the business):
 ${businessInfo.trim()}
 </business_info>
 
-${SALES_VOICE}
+${ownBusiness ? OWN_BUSINESS_VOICE : SALES_VOICE}
 
 What to write now:
 ${GOALS[kind]}
@@ -177,6 +186,14 @@ export function scriptHint(text: string | null | undefined): string | null {
   const words = (text ?? "").match(ROMAN_HINDI) ?? [];
   return words.length >= 2 || (words.length === 1 && (text ?? "").split(/\s+/).length <= 4)
     ? "They wrote Hindi or Marathi in English letters: write the whole message that way too, keeping the copied lines as they are."
+    : null;
+}
+
+/** One keyword such as "Shop" says nothing about their language; the team's message does. */
+export function shortTextHint(text: string | null | undefined): string | null {
+  const words = (text ?? "").match(/\p{L}+/gu) ?? [];
+  return words.length <= 2 && words.every((word) => /^\p{Script=Latin}+$/u.test(word))
+    ? "What they wrote is too short to show their language: write in the same language and script mix as the team's message."
     : null;
 }
 
@@ -253,12 +270,14 @@ export async function personalizeCampaignMessage(
     if (!settings) return null;
 
     const routed = Boolean(input.commercialTemplate?.trim()) && (input.kind === "dm" || input.kind === "reveal");
+    const ownBusiness = Boolean(input.account.aiBusinessInfo?.trim());
     const facts = JSON.stringify({
       customer_name_or_handle: input.customerName ?? null,
       where_they_wrote: input.where,
       what_they_wrote: (input.customerText ?? "").slice(0, 1000) || null,
       post_they_commented_on: (input.postCaption ?? "").slice(0, 600) || null,
-      language: scriptHint(input.customerText),
+      language:
+        scriptHint(input.customerText) ?? (ownBusiness ? shortTextHint(input.customerText) : null),
       button_label: input.buttonLabel ?? null,
       ...(routed
         ? {
@@ -274,7 +293,7 @@ export async function personalizeCampaignMessage(
               : {}),
           }),
     });
-    const system = buildCampaignSystemPrompt(input.account.username, settings.businessInfo, input.kind, routed);
+    const system = buildCampaignSystemPrompt(input.account.username, settings.businessInfo, input.kind, routed, ownBusiness);
     const apiKey = decryptToken(settings.apiKey);
     const deadline = Date.now() + AI_WAIT_MS;
 

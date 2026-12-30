@@ -125,6 +125,20 @@ describe("personalizeCampaignMessage", () => {
     expect(m.generateJson).not.toHaveBeenCalled();
   });
 
+  it("writes from the account's own business info when it has one", async () => {
+    m.generateJson.mockResolvedValue({ message: "no" });
+    await personalizeCampaignMessage({
+      ...input,
+      customerText: "Shop",
+      account: { username: "qrpress.in", workspaceId: "ws", aiBusinessInfo: "QR print orders." },
+    });
+    const call = m.generateJson.mock.calls[0][0];
+    expect(call.system).toContain("QR print orders.");
+    expect(call.system).not.toContain(BUSINESS);
+    expect(call.system).not.toContain("home or farm");
+    expect(call.input).toContain("too short to show their language");
+  });
+
   it("can be switched off for every account", async () => {
     process.env.AI_CAMPAIGN_MESSAGES = "off";
     await expect(personalizeCampaignMessage(input)).resolves.toBeNull();

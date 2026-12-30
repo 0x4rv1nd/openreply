@@ -45,7 +45,7 @@ export async function POST(request: Request) {
     "conversationId" in body
       ? await getWorkspaceInstagramAccount(workspaceId, body.instagramAccountId)
       : await prisma.instagramAccount.findFirst({
-          where: { workspaceId, username: { notIn: aiDisabledUsernames() } },
+          where: { workspaceId, aiBusinessInfo: null, username: { notIn: aiDisabledUsernames() } },
           orderBy: { connectedAt: "desc" },
         });
   if (!account) return fail("Instagram account not connected.", 400);
@@ -74,7 +74,8 @@ export async function POST(request: Request) {
     const draft = await draftReply({
       apiKey: decryptToken(settings.apiKey),
       accountName: account.username,
-      businessInfo: settings.businessInfo,
+      businessInfo: account.aiBusinessInfo?.trim() || settings.businessInfo,
+      ownBusiness: Boolean(account.aiBusinessInfo?.trim()),
       messages,
     });
     return NextResponse.json({ success: true, data: draft });

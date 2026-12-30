@@ -228,7 +228,7 @@ type RevealAutomation = {
   workspaceId: string;
   linkButtonLabel: string | null;
   trackedLinks: WorkerTrackedLink[];
-  instagramAccount: { instagramId: string; username: string };
+  instagramAccount: { instagramId: string; username: string; aiBusinessInfo?: string | null };
 };
 
 /** A template the AI may rewrite: tracked-link placeholders must stay exact. */
@@ -263,7 +263,7 @@ async function personalDetails(
     ? render(automation.commercialDmMessage)
     : null;
   const written = await personalizeCampaignMessage({
-    account: { username: automation.instagramAccount.username, workspaceId: automation.workspaceId },
+    account: { username: automation.instagramAccount.username, workspaceId: automation.workspaceId, aiBusinessInfo: automation.instagramAccount.aiBusinessInfo },
     kind,
     template: render(automation.dmMessage),
     commercialTemplate: commercial,
@@ -699,7 +699,7 @@ async function processComment(job: Job<ProcessCommentJob>): Promise<void> {
         const publicReply =
           (canPersonalize(chosen) &&
             (await personalizeCampaignMessage({
-              account: { username: automation.instagramAccount.username, workspaceId: automation.workspaceId },
+              account: { username: automation.instagramAccount.username, workspaceId: automation.workspaceId, aiBusinessInfo: automation.instagramAccount.aiBusinessInfo },
               kind: "public_reply",
               template: templateReply,
               customerName: commenterName,
@@ -880,7 +880,7 @@ async function processComment(job: Job<ProcessCommentJob>): Promise<void> {
     // The message written for this commenter. Only for plain text: the follow
     // prompt and tracked-link buttons keep their templates.
     const personalBase = {
-      account: { username: automation.instagramAccount.username, workspaceId: automation.workspaceId },
+      account: { username: automation.instagramAccount.username, workspaceId: automation.workspaceId, aiBusinessInfo: automation.instagramAccount.aiBusinessInfo },
       customerName: commenterName,
       customerText: commentText,
       where: "comment" as const,

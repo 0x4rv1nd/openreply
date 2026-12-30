@@ -97,6 +97,17 @@ describe("automatic AI replies", () => {
     expect(outcome()).toMatchObject({ status: "SENT" });
   });
 
+  it("uses an account's own business info instead of the workspace's", async () => {
+    m.prisma.instagramAccount.findFirst.mockResolvedValue({
+      id: "row_1", workspaceId: "ws", instagramId: "ig_1", username: "printshop", aiBusinessInfo: "We make print software.",
+    });
+    await processAiReply(job);
+    expect(m.draftReply.mock.calls[0][0]).toMatchObject({
+      businessInfo: "We make print software.",
+      ownBusiness: true,
+    });
+  });
+
   it.each(["OFF", "DRAFT"])("sends nothing in %s mode", async (mode) => {
     m.prisma.aiSettings.findUnique.mockResolvedValue({ mode, apiKey: "key", businessInfo: "info" });
     await processAiReply(job);
