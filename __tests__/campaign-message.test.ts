@@ -15,8 +15,10 @@ vi.mock("@/lib/ai/gemini", () => ({ generateJson: m.generateJson }));
 import {
   buildCampaignSystemPrompt,
   checkCampaignMessage,
+  isBareKeyword,
   isCommercialEnquiry,
   linesToCopy,
+  priceLines,
   personalizeCampaignMessage,
   scriptHint,
   separateCopiedLines,
@@ -224,5 +226,113 @@ describe("campaign prompt and post caption", () => {
     m.prisma.postTarget.findFirst.mockResolvedValue({ post: { caption: "No land? 400 sq ft" } });
     await expect(postCaptionFor("1789")).resolves.toBe("No land? 400 sq ft");
     await expect(postCaptionFor(null)).resolves.toBeNull();
+  });
+});
+
+describe("messages that list prices", () => {
+  const HOME =
+    "Hi! 🌱 Here are the home tower prices:\n\n20 plants: ₹4,900\n30 plants: ₹5,900\n40 plants: ₹6,900\n+ delivery in India\n\nNo soil. Each one needs just 2 ft × 2 ft.\n\nPrefer WhatsApp? https://wa.me/919380360225";
+  const INFO =
+    "20 planter kit: ₹4,900\n30 planter kit: ₹5,900\n40 planter kit: ₹6,900\nOrder: https://verticalhydrofarms.com/india\nUAE: AED 498 / 550 / 616. https://verticalhydrofarms.com/uae\nWhatsApp https://wa.me/919380360225\n2 x 2 feet";
+  const dm = { ...input, kind: "dm" as const, template: HOME, where: "comment" as const };
+  const WA = "Prefer WhatsApp? https://wa.me/919380360225";
+  const PRICES = "20 plants: ₹4,900\n30 plants: ₹5,900\n40 plants: ₹6,900\n+ delivery in India";
+  const UAE = `UAE prices, door delivery included:\n20 plants: AED 498\n30 plants: AED 550\n40 plants: AED 616\nhttps://verticalhydrofarms.com/uae\n${WA}`;
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    delete process.env.AI_CAMPAIGN_MESSAGES;
+    delete process.env.AI_REPLIES_DISABLED_ACCOUNTS;
+    m.prisma.aiSettings.findUnique.mockResolvedValue({ mode: "AUTO", apiKey: "key", businessInfo: INFO });
+  });
+
+  it("tells bare keywords and emoji from real questions", () => {
+    const keywords = ["PRICE", "HOW MUCH", "TOWER", "FARM", "टावर"];
+    for (const text of ["TOWER", "price", "Price please!!", "pp", "❤️", "👍🏿", "how much?", "tower price", "टावर 🌱"])
+      expect(isBareKeyword(text, keywords), text).toBe(true);
+    for (const text of ["price in Dubai?", "kitne ka hai bhai", "ಬೆಲೆ ಎಷ್ಟು?", "3", "towering", "price for 1000 sq ft farm", "", null])
+      expect(isBareKeyword(text, keywords), String(text)).toBe(false);
+  });
+
+  it("copies the price lines and the delivery line", () => {
+    expect(priceLines(HOME)).toEqual(PRICES.split("\n"));
+    expect(linesToCopy(HOME)).toEqual([...PRICES.split("\n"), WA]);
+    expect(priceLines("+ delivery on time\nhttps://wa.me/919380360225")).toEqual([]);
+  });
+
+  it("rejects a draft that drops a price or the delivery line", () => {
+    expect(checkCampaignMessage(`Namaste!\n${PRICES}\n${WA}`, dm, INFO)).toBeNull();
+    expect(checkCampaignMessage(`Hi\n${PRICES.replace("30 plants: ₹5,900\n", "")}\n${WA}`, dm, INFO)).toBe(
+      'dropped line "30 plants: ₹5,900"'
+    );
+    expect(checkCampaignMessage(`Hi\n${PRICES.replace("\n+ delivery in India", "")}\n${WA}`, dm, INFO)).toBe(
+      'dropped line "+ delivery in India"'
+    );
+  });
+
+  it("accepts another country's prices and link, complete and without India's", () => {
+    const abroad = { allowInfoLinks: true, customerCountry: "UAE" };
+    expect(checkCampaignMessage(UAE, dm, INFO, abroad)).toBeNull();
+    expect(checkCampaignMessage(UAE.replace("30 plants: AED 550\n", ""), dm, INFO, abroad)).toBe("dropped the UAE price 550");
+    expect(checkCampaignMessage(`20 plants: ₹4,900\n${UAE}`, dm, INFO, abroad)).toMatch(/India prices/);
+    // A country without listed prices: the team shares them.
+    expect(checkCampaignMessage(`Our team will share the UK prices with you.\n${WA}`, dm, INFO, { ...abroad, customerCountry: "UK" })).toBeNull();
+    // Without a named country the India lines stay required.
+    expect(checkCampaignMessage(UAE, dm, INFO, { allowInfoLinks: true })).toMatch(/dropped line/);
+  });
+
+  it("never gives a country another one's prices or currency", () => {
+    const info = `${INFO}\nGermany and Europe: €168 / €190 / €210. https://verticalhydrofarms.com/europe\nFor the UK and any other country, the team shares prices on WhatsApp.`;
+    const prices = (sign: string, link = "https://verticalhydrofarms.com/europe\n") =>
+      `Prices:\n20 plants: ${sign}168\n30 plants: ${sign}190\n40 plants: ${sign}210\n${link}${WA}`;
+    const check = (text: string, customerCountry: string) =>
+      checkCampaignMessage(text, dm, info, { allowInfoLinks: true, customerCountry });
+    expect(check(prices("€"), "Germany")).toBeNull();
+    expect(check(prices("€"), "France")).toBeNull();
+    expect(check(prices("£"), "UK")).toMatch(/no listed prices for UK/);
+    expect(check(prices("€"), "UK")).toMatch(/no listed prices for UK/);
+    expect(check(prices("£"), "France")).toMatch(/wrong currency £/);
+    expect(check(prices("€", ""), "UK")).toMatch(/without the order link/);
+  });
+
+  it("allows links from the business info only in the details, and no others", () => {
+    const text = `Hi\n${PRICES}\nhttps://verticalhydrofarms.com/india\n${WA}`;
+    expect(checkCampaignMessage(text, dm, INFO, { allowInfoLinks: true })).toBeNull();
+    expect(checkCampaignMessage(text, dm, INFO)).toMatch(/new link/);
+    expect(checkCampaignMessage(`${text}\nhttps://evil.example.com`, dm, INFO, { allowInfoLinks: true })).toMatch(/new link evil/);
+    expect(
+      checkCampaignMessage("Sent! https://verticalhydrofarms.com/india", { ...dm, kind: "public_reply", template: "Sent!" }, INFO, { allowInfoLinks: true })
+    ).toMatch(/new link/);
+  });
+
+  it("uses the country the AI read from the comment, and ignores India", async () => {
+    m.generateJson.mockResolvedValue({ message: UAE, customer_country: "UAE" });
+    await expect(personalizeCampaignMessage({ ...dm, customerText: "price in Dubai?" })).resolves.toBe(UAE);
+    const call = m.generateJson.mock.calls[0][0];
+    expect(call.input).toContain("india_price_lines");
+    expect(call.system).toContain("customer_country");
+    m.generateJson.mockResolvedValue({ message: UAE, customer_country: "India" });
+    await expect(personalizeCampaignMessage({ ...dm, customerText: "price?" })).resolves.toBeNull();
+  });
+
+  it("rejects an English draft for a customer who wrote in Kannada", async () => {
+    const english = `ಬೆಲೆ ಎಷ್ಟು?\n${PRICES}\nWhich city are you in?\n${WA}`;
+    const kannada = `ನಮಸ್ಕಾರ! ಬೆಲೆಗಳು:\n${PRICES}\nನೀವು ಯಾವ ಊರಿನವರು?\n${WA}`;
+    m.generateJson
+      .mockResolvedValueOnce({ message: english, customer_country: null })
+      .mockResolvedValueOnce({ message: kannada, customer_country: null });
+    await expect(personalizeCampaignMessage({ ...dm, customerText: "ಬೆಲೆ ಎಷ್ಟು?" })).resolves.toBe(kannada);
+    expect(m.generateJson.mock.calls[0][0].input).toContain("Kannada script");
+    expect(m.generateJson.mock.calls[1][0].input).toContain("not written in Kannada");
+  });
+
+  it("changes nothing for an account with its own business info", async () => {
+    m.generateJson.mockResolvedValue({ message: `Hi\n${PRICES}\nhttps://verticalhydrofarms.com/india\n${WA}` });
+    await expect(
+      personalizeCampaignMessage({ ...dm, account: { ...input.account, aiBusinessInfo: INFO } })
+    ).resolves.toBeNull();
+    const call = m.generateJson.mock.calls[0][0];
+    expect(call.input).not.toContain("india_price_lines");
+    expect(call.system).not.toContain("customer_country");
   });
 });

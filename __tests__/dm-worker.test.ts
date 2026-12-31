@@ -25,6 +25,9 @@ const {
   mockDetailsSentRecently,
   mockCampaignDmSentRecently,
   mockOnceADayScope,
+  mockIsBareKeyword,
+  mockScheduleReminders,
+  mockProcessReminder,
 } = vi.hoisted(() => ({
   mockPrisma: {
     zernioConnection: { findUnique: vi.fn() },
@@ -71,9 +74,19 @@ const {
   mockDetailsSentRecently: vi.fn(),
   mockCampaignDmSentRecently: vi.fn(),
   mockOnceADayScope: vi.fn(),
+  mockIsBareKeyword: vi.fn(),
+  mockScheduleReminders: vi.fn(),
+  mockProcessReminder: vi.fn(),
+}));
+
+vi.mock("../lib/queue/follow-up", () => ({
+  isReminder: (a: { followUpDelayMinutes?: number }) => (a.followUpDelayMinutes ?? 0) >= 60,
+  scheduleReminders: mockScheduleReminders,
+  processReminder: mockProcessReminder,
 }));
 
 vi.mock("@/lib/ai/campaign-message", () => ({
+  isBareKeyword: mockIsBareKeyword,
   personalizeCampaignMessage: mockPersonalize,
   postCaptionFor: async () => "Post caption",
   isCommercialEnquiry: (text: string | null) => /farm/i.test(text ?? ""),
@@ -263,6 +276,9 @@ function createMockPostbackJob(
 beforeEach(() => {
   vi.clearAllMocks();
   mockPersonalize.mockReset().mockResolvedValue(null);
+  mockIsBareKeyword.mockReset().mockReturnValue(false);
+  mockScheduleReminders.mockReset().mockResolvedValue(undefined);
+  mockProcessReminder.mockReset().mockResolvedValue("sent");
   mockDetailsSentRecently.mockReset().mockResolvedValue(false);
   mockCampaignDmSentRecently.mockReset().mockResolvedValue(false);
   mockOnceADayScope.mockReset().mockReturnValue(undefined);
@@ -2546,5 +2562,81 @@ describe("DM Worker — messages written for the person, once a day", () => {
       "commenter_999",
       "For your farm: https://example.com"
     );
+  });
+});
+
+describe("team text for bare keywords", () => {
+  const priced = {
+    ...mockAutomation,
+    dmMessage: "20 plants: ₹4,900\n\nhttps://wa.me/919380360225",
+    commercialDmMessage: "Farm team: https://wa.me/917019769933",
+  };
+
+  it("sends the template word for word, without the AI", async () => {
+    mockIsBareKeyword.mockReturnValue(true);
+    mockPrisma.automation.findMany.mockResolvedValue([priced]);
+    await getProcessor()(createMockJob({ ...mockJobData, commentText: "TOWER" }));
+    expect(mockPersonalize).not.toHaveBeenCalled();
+    expect(mockSendPrivateReply.mock.calls[0]).toContain(priced.dmMessage);
+  });
+
+  it("sends the farm template for a bare farm keyword", async () => {
+    mockIsBareKeyword.mockReturnValue(true);
+    mockPrisma.automation.findMany.mockResolvedValue([priced]);
+    await getProcessor()(createMockJob({ ...mockJobData, commentText: "farm" }));
+    expect(mockSendPrivateReply.mock.calls[0]).toContain(priced.commercialDmMessage);
+  });
+
+  it("still lets the AI write for an account with its own business info", async () => {
+    mockIsBareKeyword.mockReturnValue(true);
+    mockPrisma.automation.findMany.mockResolvedValue([
+      { ...priced, instagramAccount: { ...mockAutomation.instagramAccount, aiBusinessInfo: "Print software" } },
+    ]);
+    await getProcessor()(createMockJob());
+    expect(mockPersonalize).toHaveBeenCalled();
+  });
+
+  it("does not announce prices under a farm comment", async () => {
+    mockIsBareKeyword.mockReturnValue(true);
+    mockPrisma.automation.findMany.mockResolvedValue([
+      { ...priced, publicReplyEnabled: true, publicReplyMessages: ["Prices sent!", "Sent you a DM"] },
+    ]);
+    for (let i = 0; i < 8; i++)
+      await getProcessor()(createMockJob({ ...mockJobData, commentText: "farm" }));
+    const texts = mockPrisma.dmLog.update.mock.calls.map((c) => c[0].data.publicReplyText).filter(Boolean);
+    expect(new Set(texts)).toEqual(new Set(["Sent you a DM"]));
+  });
+});
+
+describe("planning reminders", () => {
+  it("plans from a customer's message, and a failure there never blocks the reply", async () => {
+    mockMatchKeywords.mockReturnValue({ matched: false, matchedKeyword: null });
+    mockScheduleReminders.mockRejectedValue(new Error("redis"));
+    await getProcessor()({
+      name: "process-message", id: "m1", attemptsMade: 0, timestamp: 1234,
+      data: { instagramAccountId: "ig_456", messageId: "mid", messageText: "2 Pune", senderId: "commenter_999" },
+    } as never);
+    expect(mockScheduleReminders).toHaveBeenCalledWith(
+      expect.objectContaining({ userId: "commenter_999", messageKey: "mid", messageAt: 1234 })
+    );
+    expect(mockProcessAiReply).toHaveBeenCalled();
+  });
+
+  it("plans from a button tap but not from a read fallback", async () => {
+    await getProcessor()(createMockPostbackJob());
+    expect(mockScheduleReminders).toHaveBeenCalledTimes(1);
+    await getProcessor()(
+      createMockPostbackJob({ instagramAccountId: "ig_456", userId: "commenter_999", payload: "reveal:auto_789", fallback: true })
+    );
+    expect(mockScheduleReminders).toHaveBeenCalledTimes(1);
+  });
+
+  it("hands a due reminder over instead of sending the old thank-you note", async () => {
+    await getProcessor()({
+      name: "process-followup", id: "f1", attemptsMade: 0,
+      data: { instagramAccountId: "ig_456", userId: "u", automationId: "auto_789", lastMessageAt: 1 },
+    } as never);
+    expect(mockProcessReminder).toHaveBeenCalled();
+    expect(mockSendDirectMessage).not.toHaveBeenCalled();
   });
 });

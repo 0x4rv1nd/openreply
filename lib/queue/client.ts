@@ -70,6 +70,9 @@ export interface ProcessFollowUpJob {
   userId: string;
   automationId: string;
   commenterName?: string | null;
+  // Set on reminders (see follow-up.ts): when the customer message or button
+  // tap that planned it arrived, in ms since epoch.
+  lastMessageAt?: number;
 }
 
 // An inbound DM from a user. Campaigns with `dmTriggerEnabled` whose keywords

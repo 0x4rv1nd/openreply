@@ -23,6 +23,7 @@ import { getUserUsername } from "@/lib/meta/client";
 import { decryptToken } from "@/lib/meta/oauth";
 import { isTelegramConfigured, sendHumanAlert } from "@/lib/ops/telegram";
 import type { ProcessMessageJob } from "./client";
+import { ownMessageTest } from "./own-messages";
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 /** How long the AI stays quiet after someone from the team writes in a chat. */
@@ -30,27 +31,6 @@ const HUMAN_TAKEOVER_MS = 12 * 60 * 60 * 1000;
 /** Stops two bots from talking to each other, and one person running up cost. */
 const MAX_REPLIES_PER_PERSON_PER_DAY = 10;
 const MAX_REPLIES_PER_WORKSPACE_PER_DAY = 300;
-
-const normalize = (text: string) => text.replace(/\s+/g, " ").trim().toLowerCase();
-
-/**
- * Whether an outgoing message came from a campaign template. Placeholders are
- * filled in (or dropped) when sending, so compare the fixed text around them.
- */
-function matchesTemplate(text: string, template: string | null) {
-  const parts = (template ?? "")
-    .split(/\{\w+\}|https?:\/\/\S+/i)
-    .map(normalize)
-    .filter((part) => /[\p{L}\p{N}]/u.test(part));
-  if (parts.length === 0) return false;
-  let from = 0;
-  for (const part of parts) {
-    const at = text.indexOf(part, from);
-    if (at < 0) return false;
-    from = at + part.length;
-  }
-  return true;
-}
 
 export async function processAiReply(data: ProcessMessageJob): Promise<void> {
   const { messageId, messageText, senderId } = data;
@@ -177,48 +157,10 @@ export async function processAiReply(data: ProcessMessageJob): Promise<void> {
     if (later.some((m) => m.text.trim()))
       return await finish("SKIPPED", "The customer sent a newer message");
 
-    const [previous, campaignSends, campaigns] = await Promise.all([
-      prisma.aiReply.findMany({
-        // Not NEEDS_HUMAN: if the team sends that draft, a person is in the chat.
-        where: { instagramAccountId: account.id, senderId, status: { in: ["PENDING", "SENT", "FAILED"] } },
-        orderBy: { createdAt: "desc" },
-        take: 50,
-        select: { replyText: true },
-      }),
-      // Campaign DMs written for this person by the AI match no template, so
-      // they are recognised by the exact text that was sent.
-      prisma.dmLog.findMany({
-        where: { instagramAccountId: account.id, commenterId: senderId, dmText: { not: null } },
-        orderBy: { createdAt: "desc" },
-        take: 50,
-        select: { dmText: true },
-      }),
-      prisma.automation.findMany({
-        where: { instagramAccountId: account.id },
-        select: {
-          dmMessage: true,
-          commercialDmMessage: true,
-          openingDmMessage: true,
-          followPromptMessage: true,
-          followUpMessage: true,
-        },
-      }),
-    ]);
-    const ours = new Set([
-      ...previous.map((r) => normalize(r.replyText ?? "")),
-      ...campaignSends.map((r) => normalize(r.dmText ?? "")),
-    ]);
-    const templates = campaigns.flatMap((c) => Object.values(c));
-    const humanWrote = thread.some((m) => {
-      const text = normalize(m.text);
-      return (
-        m.fromMe &&
-        text &&
-        Date.now() - m.at < HUMAN_TAKEOVER_MS &&
-        !ours.has(text) &&
-        !templates.some((template) => matchesTemplate(text, template))
-      );
-    });
+    const isOurs = await ownMessageTest(account.id, senderId);
+    const humanWrote = thread.some(
+      (m) => m.fromMe && m.text.trim() && Date.now() - m.at < HUMAN_TAKEOVER_MS && !isOurs(m.text)
+    );
     if (humanWrote) return await finish("SKIPPED", "Your team is in this chat");
 
     const draft = await draftReply({

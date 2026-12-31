@@ -66,10 +66,12 @@ import { hashRecipientId } from "@/lib/tracking/server";
 import { ZernioApiError } from "@/lib/zernio/client";
 import { processAiReply } from "./ai-reply";
 import {
+  isBareKeyword,
   isCommercialEnquiry,
   personalizeCampaignMessage,
   postCaptionFor,
 } from "@/lib/ai/campaign-message";
+import { isReminder, processReminder, scheduleReminders } from "./follow-up";
 import {
   campaignDmSentRecently,
   detailsSentRecently,
@@ -223,6 +225,7 @@ function buildInlineLinkFallback(
 }
 
 type RevealAutomation = {
+  keywords: string[];
   dmMessage: string;
   commercialDmMessage?: string | null;
   workspaceId: string;
@@ -234,6 +237,20 @@ type RevealAutomation = {
 /** A template the AI may rewrite: tracked-link placeholders must stay exact. */
 function canPersonalize(template: string | null | undefined): template is string {
   return Boolean(template?.trim()) && !/\{link\}/i.test(template as string);
+}
+
+/**
+ * Only a keyword or emoji, so the team's own text goes out word for word. An
+ * account of another business keeps having every message written by the AI.
+ */
+function sendsTeamText(
+  automation: { keywords: string[]; instagramAccount: { aiBusinessInfo?: string | null } },
+  customerText: string | null
+): boolean {
+  return (
+    !automation.instagramAccount.aiBusinessInfo?.trim() &&
+    isBareKeyword(customerText, automation.keywords)
+  );
 }
 
 /**
@@ -262,7 +279,7 @@ async function personalDetails(
   const commercial = canPersonalize(automation.commercialDmMessage)
     ? render(automation.commercialDmMessage)
     : null;
-  const written = await personalizeCampaignMessage({
+  const written = sendsTeamText(automation, customerText) ? null : await personalizeCampaignMessage({
     account: { username: automation.instagramAccount.username, workspaceId: automation.workspaceId, aiBusinessInfo: automation.instagramAccount.aiBusinessInfo },
     kind,
     template: render(automation.dmMessage),
@@ -676,12 +693,18 @@ async function processComment(job: Job<ProcessCommentJob>): Promise<void> {
     // Public reply leg — decoupled from the DM and posted first so a DM failure
     // (e.g. a non-follower whose messaging is restricted) never suppresses it.
     // Idempotent across retries via publicReplySentAt.
-    const replyPool =
+    const allReplies =
       automation.publicReplyMessages.length > 0
         ? automation.publicReplyMessages
         : automation.publicReplyMessage
           ? [automation.publicReplyMessage]
           : [];
+    // A farm enquiry gets no price list, so do not announce one.
+    const withoutPrices = allReplies.filter((reply) => !/\bprices?\b/i.test(reply));
+    const replyPool =
+      automation.commercialDmMessage && isCommercialEnquiry(commentText) && withoutPrices.length > 0
+        ? withoutPrices
+        : allReplies;
     if (
       automation.publicReplyEnabled &&
       replyPool.length > 0 &&
@@ -698,6 +721,7 @@ async function processComment(job: Job<ProcessCommentJob>): Promise<void> {
         });
         const publicReply =
           (canPersonalize(chosen) &&
+            !sendsTeamText(automation, commentText) &&
             (await personalizeCampaignMessage({
               account: { username: automation.instagramAccount.username, workspaceId: automation.workspaceId, aiBusinessInfo: automation.instagramAccount.aiBusinessInfo },
               kind: "public_reply",
@@ -1540,7 +1564,7 @@ async function processPostback(job: Job<ProcessPostbackJob>): Promise<void> {
     // short thank-you. It is scheduled as its own delayed job so it can go out
     // some minutes later (followUpDelayMinutes) rather than immediately. The
     // deterministic job id dedupes repeat button taps to one follow-up per user.
-    if (automation.followUpEnabled && automation.followUpMessage?.trim()) {
+    if (!isReminder(automation) && automation.followUpEnabled && automation.followUpMessage?.trim()) {
       const delayMs =
         Math.max(0, automation.followUpDelayMinutes ?? 0) * 60_000;
       await getDMQueue().add(
@@ -1636,6 +1660,12 @@ async function processPostback(job: Job<ProcessPostbackJob>): Promise<void> {
  * window closed because the delay was long), it is logged, not retried forever.
  */
 async function processFollowUp(job: Job<ProcessFollowUpJob>): Promise<void> {
+  if (job.data.lastMessageAt) {
+    const outcome = await processReminder(job.data);
+    console.log(`[DM Worker] Reminder ${job.id}: ${outcome}`);
+    return;
+  }
+
   const { instagramAccountId, userId, automationId, commenterName } = job.data;
 
   const automation = await prisma.automation.findFirst({
@@ -1911,7 +1941,7 @@ async function processMessage(job: Job<ProcessMessageJob>): Promise<void> {
         // The link has been delivered, so the appreciation follow-up applies
         // here exactly as it does after a button tap. Not scheduled behind the
         // follow prompt — no link went out yet in that branch.
-        if (automation.followUpEnabled && automation.followUpMessage?.trim()) {
+        if (!isReminder(automation) && automation.followUpEnabled && automation.followUpMessage?.trim()) {
           await getDMQueue().add(
             FOLLOWUP_JOB_NAME,
             {
@@ -1983,13 +2013,39 @@ async function processMessage(job: Job<ProcessMessageJob>): Promise<void> {
     }
   }
 
+  await planReminders(job, senderId, messageId);
+
   // A campaign always wins: the AI only sees messages none of them matched.
   if (!campaignMatched || (handToAi && !campaignSent)) await processAiReply(job.data);
 }
 
+/** Plans reminders without ever holding up the reply itself. */
+async function planReminders(
+  job: Job<ProcessMessageJob> | Job<ProcessPostbackJob>,
+  userId: string,
+  messageKey: string
+): Promise<void> {
+  try {
+    await scheduleReminders({
+      instagramAccountId: job.data.instagramAccountId,
+      accountConnectionId: job.data.accountConnectionId,
+      userId,
+      messageKey,
+      messageAt: job.timestamp,
+    });
+  } catch (error) {
+    console.error("[DM Worker] Could not plan a reminder:", formatError(error));
+  }
+}
+
 async function dispatchJob(job: Job<DmQueueJob>): Promise<void> {
   if (job.name === POSTBACK_JOB_NAME) {
-    return processPostback(job as Job<ProcessPostbackJob>);
+    const tap = job as Job<ProcessPostbackJob>;
+    await processPostback(tap);
+    // A read fallback is our own timer, not something the customer did.
+    if (!tap.data.fallback && !tap.data.followRecheck)
+      await planReminders(tap, tap.data.userId, tap.data.mid ?? `${tap.data.userId}_${tap.timestamp}`);
+    return;
   }
   if (job.name === FOLLOWUP_JOB_NAME) {
     return processFollowUp(job as Job<ProcessFollowUpJob>);

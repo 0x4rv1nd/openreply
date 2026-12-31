@@ -34,6 +34,11 @@ describe("once a day per person", () => {
     expect(kinds[0]).toEqual({ commentId: { startsWith: "dm:" } });
     expect(kinds[1]).toEqual({ commentId: { startsWith: "reveal:" } });
     expect(kinds[2]).toMatchObject({ automation: { openingDmEnabled: false } });
+    // A button message from before the opening DM was turned off is not the details.
+    expect(kinds[2].OR).toEqual([
+      { automation: { openingDmMessage: null } },
+      { dmText: { contains: "http" } },
+    ]);
 
     m.prisma.dmLog.findFirst.mockResolvedValue({ id: "log" });
     await expect(detailsSentRecently("acc", "user", NOW)).resolves.toBe(true);

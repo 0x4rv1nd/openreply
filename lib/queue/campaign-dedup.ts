@@ -56,6 +56,12 @@ export async function detailsSentRecently(
             {
               NOT: [{ commentId: { startsWith: "dm:" } }, { commentId: { startsWith: "reveal:" } }],
               automation: { openingDmEnabled: false },
+              // Sent while the opening DM was still on: a button message whose
+              // details have not gone out, so a tap on it must still work.
+              OR: [
+                { automation: { openingDmMessage: null } },
+                { dmText: { contains: "http" } },
+              ],
             },
           ],
         },
