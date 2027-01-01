@@ -53,7 +53,7 @@ async function recordAccount(account: InstagramAccount, takenAt: Date) {
   return { days: rows.length, reels: recorded, reelsWithoutNumbers: reels.length - recorded };
 }
 
-/** Half-hourly rows are kept for 8 days, then the last one of each day, for 70 days. */
+/** All rows are kept for 8 days, then the last one of each day, for 70 days. */
 async function thinOut() {
   await prisma.$executeRaw`DELETE FROM "ReelSnapshot" WHERE "takenAt" < now() - interval '70 days'`;
   await prisma.$executeRaw`DELETE FROM "ReelSnapshot" s WHERE s."takenAt" < now() - interval '8 days' AND EXISTS (
@@ -63,14 +63,30 @@ async function thinOut() {
     SELECT 1 FROM "AccountDaySnapshot" n WHERE n."instagramAccountId" = s."instagramAccountId" AND n."day" = s."day" AND n."takenAt" > s."takenAt")`;
 }
 
-/** Records every account's and reel's totals. One broken account does not stop the others. */
-export async function recordInsights(takenAt = new Date()) {
-  const accounts = await prisma.instagramAccount.findMany({ where: { provider: "META", accessToken: { not: "" } } });
-  const results = [];
-  for (const account of accounts) {
-    try { results.push({ account: account.username, ...(await recordAccount(account, takenAt)) }); }
-    catch (error) { results.push({ account: account.username, error: error instanceof Error ? error.message.slice(0, 300) : "unknown" }); }
-  }
+/** Records a workspace's accounts and reels. Returns the accounts that failed: one must not stop the others. */
+async function recordInsights(workspaceId: string) {
+  const accounts = await prisma.instagramAccount.findMany({ where: { workspaceId, provider: "META", accessToken: { not: "" } } });
+  const takenAt = new Date();
+  const failed = (await Promise.all(accounts.map((account) => recordAccount(account, takenAt).then(() => null, (error) => {
+    console.error(`[Phone] Recording ${account.username} failed:`, error instanceof Error ? error.message : "unknown");
+    return account.username;
+  })))).filter((name) => name !== null);
   await thinOut();
-  return results;
+  return failed;
+}
+
+// Each refresh is over a hundred Instagram requests, from a quota shared with
+// sending DMs. So taps in quick succession share one.
+const REUSE_MS = 30_000;
+const runs = new Map<string, { at: number; failed: Promise<string[]> }>();
+export function refreshInsights(workspaceId: string) {
+  let run = runs.get(workspaceId);
+  if (!run || Date.now() - run.at > REUSE_MS) {
+    run = { at: Infinity, failed: recordInsights(workspaceId) };
+    const mine = run;
+    runs.set(workspaceId, mine);
+    // Counted from the end, so a slow run is never doubled. A failed one can be retried at once.
+    mine.failed.then((failed) => { if (failed.length) runs.delete(workspaceId); else mine.at = Date.now(); }, () => runs.delete(workspaceId));
+  }
+  return run.failed;
 }

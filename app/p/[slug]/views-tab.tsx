@@ -23,7 +23,7 @@ function Change({ now, before }: { now: number; before?: number }) {
 
 function Numbers({ data, period }: { data: Performance; period: Period }) {
   const { totals, before } = data;
-  if (!totals) return <p className="panel rounded p-4 text-sm">No numbers recorded yet. They are recorded every 30 minutes, so look again soon.</p>;
+  if (!totals) return <p className="panel rounded p-4 text-sm">No numbers recorded yet. Tap Refresh to get them from Instagram.</p>;
   const tiles: [string, keyof typeof totals][] = [["Engagement", "interactions"], ["Comments", "comments"], ["Bio link taps", "bioTaps"], ["Profile visits", "profileVisits"], ["Likes", "likes"], ["Shares", "shares"], ["Saves", "saves"]];
   return (
     <section aria-labelledby="views">
@@ -60,7 +60,7 @@ function ReelList({ data, period }: { data: Performance; period: Period }) {
           <div className="panel rounded p-3"><dt className="text-sm text-muted">New views</dt><dd className="text-2xl font-semibold tabular-nums">{show(g.gained.views)}{g.complete ? "" : "+"}</dd><dd className="text-xs text-muted">from {show(g.reels)} {g.reels === 1 ? "reel" : "reels"}, old and new</dd></div>
           <div className="panel rounded p-3"><dt className="text-sm text-muted">Posted in this period</dt><dd className="text-2xl font-semibold tabular-nums">{show(g.posted)}</dd><dd className="text-xs text-muted">{show(g.postedViews)} views so far</dd></div>
         </dl>
-        {!g.complete && <p className="text-sm text-muted">+ means there is more. Older reels count only from when recording began, until this period has been recorded in full.</p>}
+        {!g.complete && <p className="text-sm text-muted">+ means there is more. Older reels count only from your first refresh.</p>}
         <Chips label="Sort by" value={sort} onChange={setSort} options={[{ value: "gained", label: "Most new views" }, { value: "comments", label: "Most new comments" }, { value: "new", label: "Newest" }]} />
         <ul className="divide-y divide-border border-y border-border">
           {(all ? rows : rows.slice(0, 10)).map((r) => (
@@ -69,7 +69,7 @@ function ReelList({ data, period }: { data: Performance; period: Period }) {
               {r.thumbnailUrl && <img src={r.thumbnailUrl} alt="" loading="lazy" className="h-24 w-14 shrink-0 rounded bg-surface object-cover" onError={(e) => { e.currentTarget.style.visibility = "hidden"; }} />}
               <div className="min-w-0 flex-1 text-sm">
                 <p className="break-words text-xs text-muted">@{r.account} · {time(r.postedAt)}{r.trial && <span className="ml-2 rounded bg-surface-hover px-2 py-0.5 font-medium text-foreground">Trial</span>}</p>
-                <p className="mt-1"><strong className="text-xl font-semibold tabular-nums">+{show(r.gained.views)}</strong> <span className="text-muted">new views{r.complete ? "" : " since recording began"} · {show(r.total.views)} in total</span></p>
+                <p className="mt-1"><strong className="text-xl font-semibold tabular-nums">+{show(r.gained.views)}</strong> <span className="text-muted">new views{r.complete ? "" : " since your first refresh"} · {show(r.total.views)} in total</span></p>
                 <p className="text-muted">+{show(r.gained.comments)} comments · +{show(r.gained.likes)} likes · +{show(r.gained.shares)} shares · +{show(r.gained.saves)} saves</p>
                 {r.permalink ? <a href={r.permalink} target="_blank" rel="noreferrer" className="mt-1 line-clamp-2 break-words underline decoration-border-hover underline-offset-2">{r.caption || "Open on Instagram"}</a> : <p className="mt-1 line-clamp-2 break-words">{r.caption}</p>}
               </div>
@@ -96,7 +96,7 @@ export function ViewsTab({ load, refresh }: { load: Load; refresh: number }) {
       </div>
       <Chips label="Period" value={period} onChange={setPeriod} options={(Object.keys(PERIOD) as Period[]).map((value) => ({ value, label: PERIOD[value][0] }))} />
       {error ? <Failed error={error} retry={retry} /> : !data ? <Loading text="Loading…" /> : <>
-        {data.updatedAt && data.late.length > 0 && <p role="alert" className="rounded border border-error p-3 text-sm font-medium text-error">⚠ No new numbers for {data.late.map((a) => `@${a}`).join(", ")} in the last 90 minutes. What you see may be old.</p>}
+        {data.updatedAt && <p className="text-sm text-muted">Numbers up to <strong className="font-medium text-foreground">{time(data.updatedAt)}</strong>. Tap Refresh for live ones.</p>}
         <Numbers data={data} period={period} />
         {data.accounts.length > 1 && data.totals && <section aria-labelledby="by-account">
           <h2 id="by-account" className="font-semibold">By account</h2>
@@ -112,7 +112,7 @@ export function ViewsTab({ load, refresh }: { load: Load; refresh: number }) {
         {data.daily.length > 0 && <div><DailyChart daily={data.daily} title="Views per day" unit="views" />
           <p className="mt-1 text-xs text-muted">Instagram&apos;s own days, which start around 1 pm in India. The last bar is still growing.</p></div>}
         <ReelList data={data} period={period} />
-        <p className="text-xs text-muted">{data.updatedAt && `Recorded ${time(data.updatedAt)}, every 30 minutes. `}The big numbers cover everything on the accounts, as Instagram reports them, and can run a little behind the reels. Trial reels are those posted through OpenReply; Instagram does not say which others are trials.</p>
+        <p className="text-xs text-muted">Periods end at your last refresh. Views are exact for reels posted in the period; older reels and the big numbers are estimated between your refreshes. The big numbers cover everything on the accounts, as Instagram reports them, and can run a little behind the reels. Trial reels are those posted through OpenReply; Instagram does not say which others are trials.</p>
       </>}
     </div>
   );

@@ -203,6 +203,8 @@ export function PhoneDashboard({ slug, unlocked: initial }: { slug: string; unlo
   const [tab, setTab] = useState<Tab>("views");
   const [startShow, setStartShow] = useState<Show>("all");
   const [refresh, setRefresh] = useState(0);
+  const [pulling, setPulling] = useState(false);
+  const [pullError, setPullError] = useState("");
   const [accounts, setAccounts] = useState<string[] | null>(null);
 
   const load = useCallback(async <T,>(query: Record<string, string>): Promise<T> => {
@@ -222,6 +224,19 @@ export function PhoneDashboard({ slug, unlocked: initial }: { slug: string; unlo
     return () => document.removeEventListener("visibilitychange", seen);
   }, []);
 
+  async function pull() {
+    setPulling(true); setPullError("");
+    try {
+      const response = await fetch(`/api/phone/${slug}/refresh`, { method: "POST" });
+      const data = await response.json().catch(() => ({}));
+      if (response.status === 401) setUnlocked(false);
+      if (!response.ok) throw new Error("Could not get live numbers. Try again.");
+      if (data.failed.length) setPullError(`Instagram gave no new numbers for ${data.failed.map((a: string) => `@${a}`).join(", ")}. Try again in a minute.`);
+      setRefresh((n) => n + 1);
+    } catch (e) { setPullError(message(e)); }
+    finally { setPulling(false); }
+  }
+
   if (!unlocked) return <Pin slug={slug} onUnlock={() => setUnlocked(true)} />;
   const go = (next: Tab, show: Show = "all") => { setStartShow(show); setTab(next); window.scrollTo(0, 0); };
   return (
@@ -229,11 +244,12 @@ export function PhoneDashboard({ slug, unlocked: initial }: { slug: string; unlo
       <header className="mb-3 flex items-center justify-between">
         <h1 className="text-xl font-semibold">{TABS[tab]}</h1>
         <div className="flex gap-4 text-sm">
-          <button type="button" className="min-h-10 font-medium underline" onClick={() => setRefresh((n) => n + 1)}>Refresh</button>
+          <button type="button" disabled={pulling} className="min-h-10 font-medium underline disabled:no-underline disabled:opacity-60" onClick={() => tab === "views" ? void pull() : setRefresh((n) => n + 1)}>{pulling ? "Getting live numbers…" : "Refresh"}</button>
           <button type="button" className="min-h-10 text-muted underline" onClick={() => void fetch(`/api/phone/${slug}/session`, { method: "DELETE" }).finally(() => setUnlocked(false))}>Lock</button>
         </div>
       </header>
       <main>
+        {tab === "views" && pullError && <p role="alert" className="mb-3 rounded border border-error p-3 text-sm font-medium text-error">⚠ {pullError}</p>}
         {tab === "views" && <ViewsTab load={load} refresh={refresh} />}
         {tab === "overview" && <OverviewTab load={load} refresh={refresh} openProblems={() => go("messages", "problems")} />}
         {tab === "reels" && accounts && <ReelsTab load={load} refresh={refresh} accounts={accounts} />}

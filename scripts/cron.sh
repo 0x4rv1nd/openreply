@@ -55,9 +55,6 @@ while true; do
       if [ "$last_slot" != "$hhmm" ]; then
         last_slot="$hhmm"
         call attach-next-reel
-        # Instagram only tells a reel's total so far, so views per day exist
-        # only if the totals are recorded regularly.
-        case "$minute" in 00|30) call snapshot-insights ;; esac
       fi
       ;;
   esac

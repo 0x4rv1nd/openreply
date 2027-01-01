@@ -2,7 +2,6 @@ import { prisma } from "@/lib/db/client";
 import { ACCOUNT_METRICS, REEL_METRICS, accountGain, accountPoints, addUp, instagramDay, reelGain, shiftDay } from "./gains";
 
 const HOUR = 3_600_000, DAY = 24 * HOUR;
-const LATE_MS = 90 * 60_000;
 const CHART_DAYS = 14;
 export type Business = "hydro" | "qrpress";
 export const PERIODS = { "24h": DAY, "3d": 3 * DAY, "7d": 7 * DAY, "30d": 30 * DAY } as const;
@@ -17,8 +16,7 @@ export async function getPerformance(workspaceId: string, { business, period }: 
   const ids = accounts.map((a) => a.id);
   const [days, reels, posted] = await Promise.all([
     prisma.accountDaySnapshot.findMany({ where: { instagramAccountId: { in: ids } } }),
-    // Two extra days, so the recording just before the period is included.
-    prisma.reel.findMany({ where: { instagramAccountId: { in: ids } }, include: { snapshots: { where: { takenAt: { gte: new Date(Date.now() - length - 2 * DAY) } } } } }),
+    prisma.reel.findMany({ where: { instagramAccountId: { in: ids } }, include: { snapshots: true } }),
     prisma.postTarget.findMany({ where: { instagramAccountId: { in: ids }, externalId: { not: null } }, select: { externalId: true, post: { select: { trialGraduation: true } } } }),
   ]);
   const viaApi = new Map(posted.map((p) => [p.externalId, p.post.trialGraduation !== null]));
@@ -27,7 +25,7 @@ export async function getPerformance(workspaceId: string, { business, period }: 
     const rows = days.filter((d) => d.instagramAccountId === a.id);
     const updated = rows.length ? Math.max(...rows.map((r) => r.takenAt.getTime())) : null;
     const points = accountPoints(rows), to = updated ?? 0;
-    return { id: a.id, username: a.username, updated, late: updated === null || Date.now() - updated > LATE_MS,
+    return { id: a.id, username: a.username, updated,
       now: accountGain(points, to - length, to), before: accountGain(points, to - 2 * length, to - length) };
   });
   const sum = (rows: (NonNullable<(typeof perAccount)[number]["now"]> | null)[]) => {
@@ -62,7 +60,6 @@ export async function getPerformance(workspaceId: string, { business, period }: 
   return {
     allAccounts: all.map((a) => a.username),
     updatedAt: updates.length ? new Date(Math.min(...updates)).toISOString() : null,
-    late: perAccount.filter((a) => a.late).map((a) => a.username),
     totals: sum(perAccount.map((a) => a.now)),
     // A comparison that misses an account would show growth that is not real.
     before: perAccount.some((a) => a.now && !a.before) ? null : sum(perAccount.map((a) => a.before)),
