@@ -6,10 +6,22 @@ import {
   normalizeArabicScript,
   stripSpecialCharacters,
 } from "@/lib/utils/keyword-matcher";
+import { isCommercialEnquiry } from "./commercial";
 import { isAiDisabledFor } from "./disabled-accounts";
 import { generateJson } from "./gemini";
 import { findUnsupportedClaims, fitsInstagram } from "./reply-checks";
 import { OWN_BUSINESS_VOICE, SALES_VOICE, UNTRUSTED_INPUT_RULE } from "./voice";
+import {
+  contactPromise,
+  prefillsIn,
+  PREFILL_FIELD,
+  stripPrefill,
+  usablePrefill,
+  WHATSAPP_RULE,
+  withPrefill,
+} from "./whatsapp-prefill";
+
+export { isCommercialEnquiry };
 
 // Campaign messages written for the person instead of sent as the same
 // template to everyone. The template still decides what the message must do
@@ -77,15 +89,6 @@ const routedSchema = z.object({
   message: z.string().describe("The message to send, ready to post."),
 });
 
-// Farm, business and large-space enquiries go to the commercial team. Used
-// when the AI cannot decide (it is off, slow or its draft is rejected).
-const COMMERCIAL_WORDS =
-  /\b(farms?|farming|commercial|business|startup|project|greenhouse|green house|poly ?house|net ?house|acres?|guntha|hectares?|sq\.? ?ft|sqft|square (?:feet|foot|met(?:er|re)s?)|m2|m²|sq\.? ?m)\b/i;
-
-/** Whether what the customer wrote is a farm or business enquiry. */
-export function isCommercialEnquiry(text: string | null | undefined): boolean {
-  return COMMERCIAL_WORDS.test(text ?? "");
-}
 
 const cleanWords = (text: string) =>
   foldDiacritics(stripSpecialCharacters(normalizeArabicScript(text))).toLowerCase();
@@ -122,7 +125,7 @@ const PRICE_LAYOUT_RULE = `The team's message is already written for sales, so k
 - Write everything except the copied lines in the customer's language and script. A question in Kannada gets Kannada around the copied lines, not the team's English.
 - Keep the team's questions instead of adding another one, but leave out what the customer already told you: do not ask for a city, space or size they gave.
 - The prices in it are for India. Set customer_country to the country the customer clearly names when it is not India (Dubai means UAE); otherwise null. Their language alone does not name a country.
-- When customer_country is set, leave out the lines in india_price_lines and the line for customers outside India. Prices listed for one country or region are never another's: the UK is not part of the Europe prices. If the business info has that country's own prices, write them the same way, one line each ("20 plants: AED 498"), say door delivery is included, and give that country's order link on its own line. If it does not, give no prices and no order link, and say the team will share them on WhatsApp.
+- When customer_country is set, leave out the lines in india_price_lines and the line for customers outside India. Prices listed for one country or region are never another's: the UK is not part of the Europe prices. If the business info has that country's own prices, write them the same way, one line each ("20 plants: AED 498"), say door delivery is included, and give that country's order link on its own line. If it does not, give no prices and no order link, and ask them to tap the WhatsApp link for the price.
 - When the team's message asks for the customer's mobile number, your message must ask for their city and mobile number too, in the customer's language, unless they already gave them. Never leave that question out to be shorter.`;
 
 // Stock phrases that make a message read like a bot or a form letter.
@@ -170,7 +173,8 @@ export function buildCampaignSystemPrompt(
   kind: CampaignMessageKind,
   routed = false,
   ownBusiness = false,
-  listsPrices = false
+  listsPrices = false,
+  linked = false
 ) {
   return `You write Instagram messages for @${accountName}, one customer at a time, on behalf of the sales team.
 
@@ -183,7 +187,7 @@ ${ownBusiness ? OWN_BUSINESS_VOICE : SALES_VOICE}
 
 What to write now:
 ${GOALS[kind]}
-${routed ? `\n${ROUTING_RULE}\n` : ""}${listsPrices ? `\n${PRICE_LAYOUT_RULE}\n` : ""}
+${routed ? `\n${ROUTING_RULE}\n` : ""}${listsPrices ? `\n${PRICE_LAYOUT_RULE}\n` : ""}${linked ? `\n${WHATSAPP_RULE}\n` : ""}
 Rules for facts:
 - State only facts from the business info or the team's message. Never invent a price, delivery charge, date, discount, stock level or promise.
 - Never add a link or phone number that is not in the team's message${listsPrices ? ", except the order link of the customer's country from the business info" : ""}.
@@ -304,7 +308,7 @@ function wrongCountryPrices(
     .split("\n")
     .filter((line) => ` ${line.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ")} `.includes(` ${name} `));
   if (naming.length && !used.some((line) => naming.includes(line)))
-    return `has no listed prices for ${country}; say the team shares them on WhatsApp`;
+    return `has no listed prices for ${country}; ask them to tap the WhatsApp link for the price`;
   const wrong = currencies.find((currency) => !used.some((line) => line.includes(currency)));
   if (wrong) return `wrong currency ${wrong} for ${country}`;
   const said = new Set((text.match(/\d[\d,.]*/g) ?? []).map(digits));
@@ -405,12 +409,29 @@ function withTimeout<T>(promise: Promise<T>, ms: number): Promise<T> {
  * Never throws: a campaign message must go out even when the AI cannot help.
  */
 export async function personalizeCampaignMessage(
-  input: CampaignMessageInput
+  original: CampaignMessageInput
 ): Promise<string | null> {
+  let input = original;
   try {
     if (!input.template.trim()) return null;
     const settings = await aiSettingsFor(input.account);
     if (!settings) return null;
+    // Links with a starting text: the AI works with the bare link.
+    const prefills =
+      (input.kind === "dm" || input.kind === "reveal") && !input.account.aiBusinessInfo?.trim()
+        ? prefillsIn(input.template, input.commercialTemplate)
+        : prefillsIn();
+    const linked = prefills.size > 0;
+    if (linked) {
+      for (const [number, text] of prefillsIn(settings.businessInfo))
+        if (!prefills.has(number)) prefills.set(number, text);
+      settings.businessInfo = stripPrefill(settings.businessInfo);
+      input = {
+        ...input,
+        template: stripPrefill(input.template),
+        commercialTemplate: input.commercialTemplate && stripPrefill(input.commercialTemplate),
+      };
+    }
 
     const routed = Boolean(input.commercialTemplate?.trim()) && (input.kind === "dm" || input.kind === "reveal");
     const ownBusiness = Boolean(input.account.aiBusinessInfo?.trim());
@@ -446,10 +467,13 @@ export async function personalizeCampaignMessage(
               : {}),
           }),
     });
-    const system = buildCampaignSystemPrompt(input.account.username, settings.businessInfo, input.kind, routed, ownBusiness, listsPrices);
+    const system = buildCampaignSystemPrompt(input.account.username, settings.businessInfo, input.kind, routed, ownBusiness, listsPrices, linked);
     const apiKey = decryptToken(settings.apiKey);
     const baseSchema = routed ? routedSchema : messageSchema;
-    const schema = listsPrices ? baseSchema.extend({ customer_country: customerCountry }) : baseSchema;
+    const withCountry = listsPrices ? baseSchema.extend({ customer_country: customerCountry }) : baseSchema;
+    const schema = linked
+      ? withCountry.extend({ whatsapp_text: z.string().nullable().describe(PREFILL_FIELD) })
+      : withCountry;
     const deadline = Date.now() + AI_WAIT_MS;
 
     // One more try when a draft breaks a rule, telling the AI which one.
@@ -478,8 +502,10 @@ export async function personalizeCampaignMessage(
       const message = separateCopiedLines(result.message.trim().replace(/^"|"$/g, ""), template);
       // Repeating their question back does not make it a message in their language.
       const ownWords = message.replaceAll((input.customerText ?? "").trim(), "");
-      const problem =
-        listsPrices && script && !script[1].test(ownWords)
+      const promise = linked ? contactPromise(message) : null;
+      const problem = promise
+        ? `says "${promise}"; never promise that we will write or call, ask them to tap the WhatsApp link`
+        : listsPrices && script && !script[1].test(ownWords)
           ? `not written in ${script[0]}, the script the customer used`
           : !ownBusiness && (input.kind === "dm" || input.kind === "reveal") && isBare(message, template)
             ? "it is only the contact line; write the team's message around it"
@@ -487,7 +513,16 @@ export async function personalizeCampaignMessage(
                 allowInfoLinks: !ownBusiness,
                 customerCountry: abroad,
               });
-      if (!problem) return message;
+      if (!problem) {
+        const own =
+          "whatsapp_text" in result && typeof result.whatsapp_text === "string" ? result.whatsapp_text : null;
+        return withPrefill(
+          message,
+          prefills,
+          usablePrefill(own, input.customerText ?? "", settings.businessInfo),
+          fitsInstagram
+        );
+      }
       console.log(`[AI campaign] ${input.kind} for @${input.account.username} rejected (${problem})`);
       feedback = `\n\nYour last draft was rejected: ${problem}. Write it again and fix that.`;
     }
