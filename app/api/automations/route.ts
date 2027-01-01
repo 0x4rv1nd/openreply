@@ -38,6 +38,7 @@ const createAutomationSchema = z
     dmTriggerEnabled: z.boolean().optional().default(false),
     dmMessage: z.string().min(1).max(1000),
     commercialDmMessage: z.string().max(1000).optional().nullable(),
+    commercialFollowUpMessage: z.string().max(1000).optional().nullable(),
     openingDmEnabled: z.boolean().optional().default(false),
     openingDmMessage: z.string().max(1000).optional().nullable(),
     openingDmButtonLabel: z.string().max(64).optional().nullable(),
@@ -103,6 +104,7 @@ const updateAutomationSchema = z.object({
   dmTriggerEnabled: z.boolean().optional(),
   dmMessage: z.string().min(1).max(1000).optional(),
   commercialDmMessage: z.string().max(1000).optional().nullable(),
+  commercialFollowUpMessage: z.string().max(1000).optional().nullable(),
   openingDmEnabled: z.boolean().optional(),
   openingDmMessage: z.string().max(1000).optional().nullable(),
   openingDmButtonLabel: z.string().max(64).optional().nullable(),
@@ -388,6 +390,7 @@ export async function POST(request: NextRequest) {
       dmTriggerEnabled: parsed.data.dmTriggerEnabled,
       dmMessage: parsed.data.dmMessage,
       commercialDmMessage: parsed.data.commercialDmMessage?.trim() || null,
+      commercialFollowUpMessage: parsed.data.commercialFollowUpMessage?.trim() || null,
       openingDmEnabled,
       openingDmMessage: openingDmEnabled
         ? parsed.data.openingDmMessage || null
@@ -516,6 +519,9 @@ export async function PATCH(request: NextRequest) {
   // still decide which DMs trigger the campaign; a disabled opening DM clears
   // its message and button.
   if (automationData.matchAnyWord === true) delete automationData.keywords;
+  if (automationData.commercialFollowUpMessage !== undefined)
+    automationData.commercialFollowUpMessage =
+      automationData.commercialFollowUpMessage?.trim() || null;
   if (automationData.commercialDmMessage !== undefined)
     automationData.commercialDmMessage = automationData.commercialDmMessage?.trim() || null;
   if (automationData.openingDmEnabled === false) {

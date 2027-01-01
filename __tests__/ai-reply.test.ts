@@ -252,6 +252,17 @@ describe("Telegram alerts", () => {
     expect(fetchMock).not.toHaveBeenCalled();
   });
 
+  it("passes on a customer's number even when the AI answered by itself", async () => {
+    m.draftReply.mockResolvedValue({ reply: "Thank you!", action: "reply", unsupported: [], tooLong: false });
+    const text = "Pune, 98450 12345";
+    thread({ ...inbound, text });
+    await processAiReply({ ...job, messageText: text });
+    expect(outcome()).toMatchObject({ status: "SENT" });
+    expect(fetchMock).toHaveBeenCalledOnce();
+    expect(alertText()).toContain("https://wa.me/919845012345");
+    expect(alertText()).toContain("@ravi");
+  });
+
   it("keeps the outcome and hides the token when Telegram is down", async () => {
     const log = vi.spyOn(console, "error").mockImplementation(() => {});
     fetchMock.mockRejectedValue(new Error("failed https://api.telegram.org/bot123:secret"));

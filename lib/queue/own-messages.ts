@@ -53,6 +53,7 @@ export async function ownMessageTest(
         openingDmMessage: true,
         followPromptMessage: true,
         followUpMessage: true,
+        commercialFollowUpMessage: true,
       },
     }),
   ]);

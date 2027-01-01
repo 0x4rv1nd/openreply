@@ -1,4 +1,4 @@
-import { judgeFollowUp } from "@/lib/ai/follow-up";
+import { judgeFollowUp, type FollowUpVerdict } from "@/lib/ai/follow-up";
 import { isCommercialEnquiry } from "@/lib/ai/campaign-message";
 import { isAiDisabledFor } from "@/lib/ai/disabled-accounts";
 import {
@@ -37,6 +37,9 @@ const WINDOW_MS = DAY - 15 * MINUTE;
 const IST_OFFSET_MS = 5.5 * HOUR;
 const QUIET_FROM_HOUR = 21;
 const QUIET_UNTIL_HOUR = 9;
+
+/** A farm customer hears from us unless they ordered, said no or complained. */
+const NO_FARM_REMINDER: FollowUpVerdict[] = ["ordered", "declined", "complaint"];
 
 const PHONE = /\+?\d[\d\s-]{8,}\d/;
 
@@ -166,8 +169,6 @@ export async function processReminder(data: ProcessFollowUpJob): Promise<string>
     .reverse();
   const theirs = thread.filter((m) => !m.fromMe);
   if (theirs.some((m) => m.at > lastMessageAt)) return "the customer wrote again";
-  if (theirs.some((m) => PHONE.test(m.text))) return "the customer gave a phone number";
-  if (theirs.some((m) => isCommercialEnquiry(m.text))) return "a farm or business enquiry";
 
   const isOurs = await ownMessageTest(account.id, userId);
   if (thread.some((m) => m.fromMe && m.text.trim() && Date.now() - m.at < DAY && !isOurs(m.text)))
@@ -180,11 +181,19 @@ export async function processReminder(data: ProcessFollowUpJob): Promise<string>
     take: 20,
     orderBy: { createdAt: "desc" },
   });
-  if (comments.some((c) => isCommercialEnquiry(c.commentText))) return "a farm or business enquiry";
+  let farm =
+    theirs.some((m) => isCommercialEnquiry(m.text)) || comments.some((c) => isCommercialEnquiry(c.commentText));
+  const farmMessage = automation.commercialFollowUpMessage?.trim();
+  if (farm && !farmMessage) return "a farm or business enquiry";
+  // Farm projects take a few talks, so those customers also hear from us after
+  // giving a number. A home customer who gave one is waiting for the team.
+  if (!farm && theirs.some((m) => PHONE.test(m.text))) return "the customer gave a phone number";
 
   // A Gemini failure throws here, so the job tries again later.
   const verdict = await judgeFollowUp({ apiKey: decryptToken(settings.apiKey), messages: thread });
-  if (verdict !== "undecided") return `the customer is not waiting for a reminder (${verdict})`;
+  farm ||= verdict === "commercial" && Boolean(farmMessage);
+  if (farm ? NO_FARM_REMINDER.includes(verdict) : verdict !== "undecided")
+    return `the customer is not waiting for a reminder (${verdict})`;
 
   const usage = await reserveWorkspaceDMSend(automation.workspaceId);
   if (!usage.allowed) return "the monthly DM limit is reached";
@@ -201,7 +210,7 @@ export async function processReminder(data: ProcessFollowUpJob): Promise<string>
       instagramAccountId: account.instagramId,
       userId,
       message: renderMessageWithoutLink({
-        message: automation.followUpMessage as string,
+        message: (farm ? farmMessage : automation.followUpMessage) as string,
         commenterName: data.commenterName ?? null,
       }),
     });

@@ -122,7 +122,8 @@ const PRICE_LAYOUT_RULE = `The team's message is already written for sales, so k
 - Write everything except the copied lines in the customer's language and script. A question in Kannada gets Kannada around the copied lines, not the team's English.
 - Keep the team's questions instead of adding another one, but leave out what the customer already told you: do not ask for a city, space or size they gave.
 - The prices in it are for India. Set customer_country to the country the customer clearly names when it is not India (Dubai means UAE); otherwise null. Their language alone does not name a country.
-- When customer_country is set, leave out the lines in india_price_lines and the line for customers outside India. Prices listed for one country or region are never another's: the UK is not part of the Europe prices. If the business info has that country's own prices, write them the same way, one line each ("20 plants: AED 498"), say door delivery is included, and give that country's order link on its own line. If it does not, give no prices and no order link, and say the team will share them on WhatsApp.`;
+- When customer_country is set, leave out the lines in india_price_lines and the line for customers outside India. Prices listed for one country or region are never another's: the UK is not part of the Europe prices. If the business info has that country's own prices, write them the same way, one line each ("20 plants: AED 498"), say door delivery is included, and give that country's order link on its own line. If it does not, give no prices and no order link, and say the team will share them on WhatsApp.
+- When the team's message asks for the customer's mobile number, your message must ask for their city and mobile number too, in the customer's language, unless they already gave them. Never leave that question out to be shorter.`;
 
 // Stock phrases that make a message read like a bot or a form letter.
 const STOCK_PHRASES =
@@ -218,6 +219,13 @@ export function linesToCopy(template: string): string[] {
         /\bbio\b/i.test(line) ||
         /^\(.*\)$/.test(line)
     );
+}
+
+/** Whether a draft is only the copied lines, without the team's message around them. */
+export function isBare(draft: string, template: string): boolean {
+  const copied = linesToCopy(template);
+  const ownWords = (text: string) => copied.reduce((rest, line) => rest.replace(line, ""), text).match(/\p{L}/gu)?.length ?? 0;
+  return ownWords(template) >= 60 && ownWords(draft) < 20;
 }
 
 /** Puts each copied contact line on a line of its own, as the team wrote it. */
@@ -473,10 +481,12 @@ export async function personalizeCampaignMessage(
       const problem =
         listsPrices && script && !script[1].test(ownWords)
           ? `not written in ${script[0]}, the script the customer used`
-          : checkCampaignMessage(message, { ...input, template }, settings.businessInfo, {
-              allowInfoLinks: !ownBusiness,
-              customerCountry: abroad,
-            });
+          : !ownBusiness && (input.kind === "dm" || input.kind === "reveal") && isBare(message, template)
+            ? "it is only the contact line; write the team's message around it"
+            : checkCampaignMessage(message, { ...input, template }, settings.businessInfo, {
+                allowInfoLinks: !ownBusiness,
+                customerCountry: abroad,
+              });
       if (!problem) return message;
       console.log(`[AI campaign] ${input.kind} for @${input.account.username} rejected (${problem})`);
       feedback = `\n\nYour last draft was rejected: ${problem}. Write it again and fix that.`;

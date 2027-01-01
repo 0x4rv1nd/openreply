@@ -41,6 +41,7 @@ interface LoadedCampaign {
   dmTriggerEnabled: boolean;
   dmMessage: string;
   commercialDmMessage?: string | null;
+  commercialFollowUpMessage?: string | null;
   openingDmEnabled: boolean;
   openingDmMessage: string | null;
   openingDmButtonLabel: string | null;
@@ -185,6 +186,7 @@ export default function CampaignBuilder({ mode, campaignId }: CampaignBuilderPro
     useState("i'm following");
   const [followUpEnabled, setFollowUpEnabled] = useState(false);
   const [followUpMessage, setFollowUpMessage] = useState("");
+  const [commercialFollowUpMessage, setCommercialFollowUpMessage] = useState("");
   const [followUpDelayMinutes, setFollowUpDelayMinutes] = useState(0);
 
   const [previewTab, setPreviewTab] = useState<PreviewTab>("dm");
@@ -295,6 +297,7 @@ export default function CampaignBuilder({ mode, campaignId }: CampaignBuilderPro
         );
         setFollowUpEnabled(c.followUpEnabled ?? false);
         setFollowUpMessage(c.followUpMessage ?? "");
+        setCommercialFollowUpMessage(c.commercialFollowUpMessage ?? "");
         setFollowUpDelayMinutes(c.followUpDelayMinutes ?? 0);
       })
       .catch(() => setNotFound(true))
@@ -418,6 +421,7 @@ export default function CampaignBuilder({ mode, campaignId }: CampaignBuilderPro
       dmTriggerEnabled,
       dmMessage,
       commercialDmMessage: commercialDmMessage.trim() || null,
+      commercialFollowUpMessage: commercialFollowUpMessage.trim() || null,
       openingDmEnabled,
       openingDmMessage: openingDmEnabled ? openingDmMessage : null,
       openingDmButtonLabel: openingDmEnabled ? openingDmButtonLabel : null,
@@ -980,6 +984,18 @@ export default function CampaignBuilder({ mode, campaignId }: CampaignBuilderPro
                   className="w-full rounded-lg border border-border bg-surface px-3 py-2 text-sm text-foreground placeholder:text-zinc-500 focus:border-accent/40 focus:outline-none resize-none"
                   maxLength={1000}
                 />
+                {followUpDelayMinutes >= 60 && (
+                  <label className="block space-y-1 text-sm text-foreground">
+                    {t("a different follow-up for farm and business enquiries (optional)")}
+                    <textarea
+                      value={commercialFollowUpMessage}
+                      onChange={(e) => setCommercialFollowUpMessage(e.target.value)}
+                      rows={3}
+                      className="w-full rounded-lg border border-border bg-surface px-3 py-2 text-sm text-foreground focus:border-accent/40 focus:outline-none resize-none"
+                      maxLength={1000}
+                    />
+                  </label>
+                )}
                 <div className="flex flex-wrap items-center gap-2 text-sm text-foreground">
                   <span className="text-xs text-muted">{t("Send it")}</span>
                   <input

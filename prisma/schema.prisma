@@ -247,6 +247,8 @@ model Automation {
   followPromptButtonLabel String?
   followUpEnabled Boolean @default(false)
   followUpMessage String?
+  /// The reminder for farm and business enquiries. Null sends them none.
+  commercialFollowUpMessage String?
   // Minutes to wait after the link is delivered before sending the follow-up.
   // 0 sends it right away.
   followUpDelayMinutes Int @default(0)

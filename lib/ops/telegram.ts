@@ -27,12 +27,39 @@ export function formatHumanAlert(alert: HumanAlert): string {
   ].join("\n");
 }
 
+export interface NumberAlert {
+  account: string;
+  username: string | null;
+  phone: string;
+  message: string;
+}
+
+export function formatNumberAlert(alert: NumberAlert): string {
+  return [
+    "📱 A customer sent their mobile number",
+    "",
+    `Number: +${alert.phone}`,
+    `WhatsApp: https://wa.me/${alert.phone}`,
+    "",
+    `Account: @${alert.account}`,
+    `From: ${alert.username ? `@${alert.username}` : "username not available"}`,
+    "",
+    `Message: ${clip(alert.message, 1500)}`,
+  ].join("\n");
+}
+
+/** Gives the owner a customer's number, so the team can write to them. */
+export const sendNumberAlert = (alert: NumberAlert) => sendTelegram(formatNumberAlert(alert));
+
+/** Tells the owner on Telegram that a chat needs a person. */
+export const sendHumanAlert = (alert: HumanAlert) => sendTelegram(formatHumanAlert(alert));
+
 /**
- * Tells the owner on Telegram that a chat needs a person. Never throws: an
+ * Sends the owner a message. Never throws: an
  * alert that fails must not affect the customer's message. The request URL
  * holds the bot token, so errors are logged without it.
  */
-export async function sendHumanAlert(alert: HumanAlert): Promise<void> {
+async function sendTelegram(text: string): Promise<void> {
   if (!isTelegramConfigured()) return;
   try {
     const response = await fetch(
@@ -43,7 +70,7 @@ export async function sendHumanAlert(alert: HumanAlert): Promise<void> {
         // Plain text: customer messages must not be read as formatting.
         body: JSON.stringify({
           chat_id: process.env.TELEGRAM_CHAT_ID,
-          text: formatHumanAlert(alert),
+          text,
           link_preview_options: { is_disabled: true },
         }),
         signal: AbortSignal.timeout(5000),

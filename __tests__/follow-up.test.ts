@@ -139,6 +139,39 @@ describe("sending a reminder", () => {
     expect(m.sendDirectMessage).not.toHaveBeenCalled();
   });
 
+  describe("farm and business enquiries", () => {
+    const FARM = "Have you talked to our farm team yet?";
+    beforeEach(() =>
+      m.prisma.automation.findFirst.mockResolvedValue({
+        id: "a", workspaceId: "ws", ...reminder, commercialFollowUpMessage: FARM,
+        instagramAccount: { id: "row", instagramId: "ig", username: "towers" },
+      })
+    );
+
+    it.each([
+      ["they wrote about a farm and gave a number", () => thread(msg("for my farm, 98450 12345", false, LAST - 1000)), "gave_contact"],
+      ["their comment was about a farm", () => m.prisma.dmLog.findMany.mockResolvedValue([{ commentText: "1000 sq ft" }]), "undecided"],
+      ["they answered 3", () => thread(msg("3", false, LAST - 1000)), "commercial"],
+    ])("sends the farm message when %s", async (_name, arrange, verdict) => {
+      arrange();
+      m.judge.mockResolvedValue(verdict);
+      await expect(processReminder(data)).resolves.toBe("sent");
+      expect(m.sendDirectMessage.mock.calls[0][0].message).toBe(FARM);
+    });
+
+    it.each(["ordered", "declined", "complaint"])("stays quiet when they %s", async (verdict) => {
+      thread(msg("for my farm", false, LAST - 1000));
+      m.judge.mockResolvedValue(verdict);
+      await processReminder(data);
+      expect(m.sendDirectMessage).not.toHaveBeenCalled();
+    });
+
+    it("keeps the home message for home customers", async () => {
+      await processReminder(data);
+      expect(m.sendDirectMessage.mock.calls[0][0].message).toBe(reminder.followUpMessage);
+    });
+  });
+
   it("tries again later when Gemini fails, with nothing claimed", async () => {
     m.judge.mockRejectedValue(new Error("limit"));
     await expect(processReminder(data)).rejects.toThrow("limit");

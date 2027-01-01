@@ -17,6 +17,7 @@ import {
   checkCampaignMessage,
   isBareKeyword,
   isCommercialEnquiry,
+  isBare,
   linesToCopy,
   priceLines,
   personalizeCampaignMessage,
@@ -334,5 +335,14 @@ describe("messages that list prices", () => {
     const call = m.generateJson.mock.calls[0][0];
     expect(call.input).not.toContain("india_price_lines");
     expect(call.system).not.toContain("customer_country");
+  });
+});
+
+describe("a draft with nothing but the contact line", () => {
+  const farm = "Hi! Yes, we set up complete tower farms with layout, installation and training.\n\nMessage our farm team here: https://wa.me/917019769933";
+  it("is not a message", () => {
+    expect(isBare("Message our farm team here: https://wa.me/917019769933", farm)).toBe(true);
+    expect(isBare("For 1 acre the team plans the layout with you.\nMessage our farm team here: https://wa.me/917019769933", farm)).toBe(false);
+    expect(isBare("WhatsApp: https://wa.me/917019769933", "WhatsApp: https://wa.me/917019769933")).toBe(false);
   });
 });

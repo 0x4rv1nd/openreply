@@ -21,7 +21,8 @@ import {
 } from "@/lib/instagram/provider";
 import { getUserUsername } from "@/lib/meta/client";
 import { decryptToken } from "@/lib/meta/oauth";
-import { isTelegramConfigured, sendHumanAlert } from "@/lib/ops/telegram";
+import { isTelegramConfigured, sendHumanAlert, sendNumberAlert } from "@/lib/ops/telegram";
+import { phoneIn } from "@/lib/phone-number";
 import type { ProcessMessageJob } from "./client";
 import { ownMessageTest } from "./own-messages";
 
@@ -97,7 +98,17 @@ export async function processAiReply(data: ProcessMessageJob): Promise<void> {
       where: { id: messageId },
       data: { status, reason, ...(replyText ? { replyText } : {}) },
     });
-    if ((status === "NEEDS_HUMAN" || status === "FAILED") && isTelegramConfigured())
+    if (!isTelegramConfigured()) return;
+    // Whatever happened to the reply, the team promised to write to this number.
+    const phone = phoneIn(messageText);
+    if (phone)
+      await sendNumberAlert({
+        account: account.username,
+        username: await findUsername(),
+        phone,
+        message: messageText,
+      });
+    if (status === "NEEDS_HUMAN" || status === "FAILED")
       await sendHumanAlert({
         account: account.username,
         username: await findUsername(),
