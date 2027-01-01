@@ -193,6 +193,8 @@ model InstagramAccount {
   dmLogs      DmLog[]
   linkClicks  LinkClick[]
   followerSnapshots FollowerSnapshot[]
+  reels             Reel[]
+  daySnapshots      AccountDaySnapshot[]
   postTargets       PostTarget[]
 
   @@index([workspaceId])
@@ -216,6 +218,62 @@ model FollowerSnapshot {
 
   @@unique([instagramAccountId, date])
   @@index([instagramAccountId, date])
+}
+
+/// A reel on a connected account, for the phone dashboard.
+model Reel {
+  /// Instagram's id for the reel.
+  id                 String   @id
+  instagramAccountId String
+  postedAt           DateTime
+  caption            String   @default("")
+  permalink          String?
+  /// Short-lived Instagram link, replaced at every recording.
+  thumbnailUrl       String?
+
+  instagramAccount InstagramAccount @relation(fields: [instagramAccountId], references: [id], onDelete: Cascade)
+  snapshots        ReelSnapshot[]
+
+  @@index([instagramAccountId])
+}
+
+/// A reel's lifetime totals at one moment. Instagram gives only the total so
+/// far, so what a reel gained in a period is the difference between two rows.
+model ReelSnapshot {
+  reelId       String
+  takenAt      DateTime
+  views        Int
+  interactions Int
+  comments     Int
+  likes        Int
+  shares       Int
+  saves        Int
+
+  reel Reel @relation(fields: [reelId], references: [id], onDelete: Cascade)
+
+  @@id([reelId, takenAt])
+  @@index([takenAt])
+}
+
+/// One Instagram day of an account as it stood at takenAt. Instagram's days run
+/// from midnight to midnight Pacific time; the last row of a day is its total.
+model AccountDaySnapshot {
+  instagramAccountId String
+  day                DateTime @db.Date
+  takenAt            DateTime
+  views              Int
+  interactions       Int
+  comments           Int
+  likes              Int
+  shares             Int
+  saves              Int
+  profileVisits      Int
+  /// Taps on the link in the bio.
+  bioTaps            Int
+
+  instagramAccount InstagramAccount @relation(fields: [instagramAccountId], references: [id], onDelete: Cascade)
+
+  @@id([instagramAccountId, day, takenAt])
 }
 
 model Automation {

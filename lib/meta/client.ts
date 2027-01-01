@@ -851,6 +851,34 @@ export async function getMediaInsights(
   return result;
 }
 
+/**
+ * Account totals for the Instagram day starting at dayStart (midnight Pacific).
+ * Days are all Instagram offers: a window holding no day start returns nothing.
+ * Null when Instagram has no numbers for the day yet.
+ */
+export async function getAccountDayInsights(
+  auth: MetaAuth,
+  instagramAccountId: string,
+  dayStart: Date
+): Promise<Record<string, number> | null> {
+  const start = dayStart.getTime() / 1000;
+  const url = new URL(`${instagramGraphBase(auth)}/${instagramAccountId}/insights`);
+  url.searchParams.set("metric", "views,total_interactions,comments,likes,shares,saves,profile_views,website_clicks");
+  url.searchParams.set("period", "day");
+  url.searchParams.set("metric_type", "total_value");
+  url.searchParams.set("since", String(start - 60));
+  url.searchParams.set("until", String(start + 60));
+  const response = await fetch(url, {
+    headers: { Authorization: `Bearer ${tokenOf(auth)}` },
+    signal: AbortSignal.timeout(20_000),
+  });
+  const { data } = await handleResponse<{
+    data: Array<{ name: string; total_value?: { value: number } }>;
+  }>(response);
+  const totals = Object.fromEntries(data.flatMap((d) => (d.total_value ? [[d.name, d.total_value.value]] : [])));
+  return totals.views === undefined ? null : totals;
+}
+
 /** One day of net follower change, as reported by account insights. */
 export interface FollowerCountPoint {
   /** ISO date (YYYY-MM-DD) the change is attributed to. */

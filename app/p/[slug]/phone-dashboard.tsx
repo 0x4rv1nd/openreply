@@ -2,19 +2,13 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { getMessages, getOverview, getReels } from "@/lib/phone/data";
+import { Chips, DailyChart, Failed, Loading, Person, message, percent, show, time, useView, type Load } from "./shared";
+import { ViewsTab } from "./views-tab";
 
 type Overview = Awaited<ReturnType<typeof getOverview>>;
 type Reels = Awaited<ReturnType<typeof getReels>>;
 type Messages = Awaited<ReturnType<typeof getMessages>>;
 type Message = Messages["rows"][number];
-type Load = <T>(query: Record<string, string>) => Promise<T>;
-
-const number = new Intl.NumberFormat("en-IN");
-const show = (value: number | null | undefined) => (value == null ? "–" : number.format(value));
-const time = (iso: string) => new Date(iso).toLocaleString("en-IN", { day: "numeric", month: "short", hour: "numeric", minute: "2-digit" });
-const day = (date: string, long = false) => new Date(`${date}T12:00:00`).toLocaleDateString("en-IN", { day: "numeric", month: "short", ...(long ? { weekday: "short" } : {}) });
-const percent = (part: number, whole: number) => (whole ? `${Math.round((part / whole) * 100)}%` : "–");
-const message = (error: unknown) => (error instanceof TypeError ? "No connection. Check your internet and try again." : (error as Error).message);
 
 function Pin({ slug, onUnlock }: { slug: string; onUnlock: () => void }) {
   const [pin, setPin] = useState("");
@@ -41,62 +35,6 @@ function Pin({ slug, onUnlock }: { slug: string; onUnlock: () => void }) {
         onChange={(e) => { const value = e.target.value.replace(/\D/g, ""); setPin(value); if (value.length === 6) void unlock(value); }} />
       <p id="pin-error" role="alert" className="mt-3 min-h-10 text-sm text-error">{error}</p>
     </main>
-  );
-}
-
-function Chips<T extends string>({ label, value, options, onChange }: { label: string; value: T; options: { value: T; label: string }[]; onChange: (value: T) => void }) {
-  return (
-    <div role="group" aria-label={label} className="-mx-4 flex gap-2 overflow-x-auto px-4 py-1">
-      {options.map((o) => (
-        <button key={o.value} type="button" aria-pressed={o.value === value} onClick={() => onChange(o.value)}
-          className={`min-h-10 shrink-0 rounded-full border px-4 text-sm ${o.value === value ? "border-foreground bg-foreground text-white" : "border-border bg-background"}`}>{o.label}</button>
-      ))}
-    </div>
-  );
-}
-
-const Failed = ({ error, retry }: { error: string; retry: () => void }) => (
-  <div role="alert" className="panel rounded p-4 text-sm"><p>{error}</p><button type="button" onClick={retry} className="mt-2 min-h-10 font-medium underline">Try again</button></div>
-);
-const Loading = ({ text }: { text: string }) => <p role="status" className="py-10 text-center text-sm text-muted">{text}</p>;
-const Person = ({ name }: { name: string | null }) => name
-  ? <a href={`https://www.instagram.com/${encodeURIComponent(name)}/`} target="_blank" rel="noreferrer" className="break-all font-semibold underline decoration-border-hover underline-offset-2">@{name}</a>
-  : <span className="font-semibold">Name not available</span>;
-
-/** Loads a view, reloads on refresh, and ignores answers that arrive too late. */
-function useView<T>(load: Load, query: Record<string, string>, refresh: number) {
-  const key = JSON.stringify(query);
-  const [state, setState] = useState<{ key: string; data?: T; error?: string }>({ key: "" });
-  const [retries, setRetries] = useState(0);
-  useEffect(() => {
-    let current = true;
-    load<T>(JSON.parse(key)).then((data) => current && setState({ key, data }), (e) => current && setState({ key, error: message(e) }));
-    return () => { current = false; };
-  }, [load, key, refresh, retries]);
-  const fresh = state.key === key;
-  return { data: fresh ? state.data : undefined, error: fresh ? state.error : undefined, retry: () => { setState({ key: "" }); setRetries((n) => n + 1); } };
-}
-
-function DailyChart({ daily }: { daily: Overview["daily"] }) {
-  const [picked, setPicked] = useState<string | null>(null);
-  const top = Math.max(...daily.map((d) => d.count), 1);
-  const active = daily.find((d) => d.date === picked) ?? daily[daily.length - 1];
-  return (
-    <section aria-labelledby="daily">
-      <div className="flex items-baseline justify-between gap-2">
-        <h2 id="daily" className="font-semibold">DMs sent per day</h2>
-        <p aria-live="polite" className="text-sm"><strong className="tabular-nums">{show(active.count)}</strong> <span className="text-muted">{day(active.date, true)}</span></p>
-      </div>
-      <div className="mt-3 flex h-32 items-stretch border-b border-border">
-        {daily.map((d) => (
-          <button key={d.date} type="button" aria-label={`${day(d.date, true)}: ${d.count} DMs`} aria-pressed={d === active}
-            onClick={() => setPicked(d.date)} onPointerEnter={() => setPicked(d.date)} onFocus={() => setPicked(d.date)} className="flex min-w-0 flex-1 items-end justify-center px-px">
-            <span className="w-full max-w-6 rounded-t bg-accent-hover" style={{ height: `${(d.count / top) * 100}%`, opacity: d === active ? 1 : 0.55 }} />
-          </button>
-        ))}
-      </div>
-      <div className="mt-1 flex justify-between text-xs text-muted"><span>{day(daily[0].date)}</span><span>{day(daily[daily.length - 1].date)}</span></div>
-    </section>
   );
 }
 
@@ -128,7 +66,7 @@ function OverviewTab({ load, refresh, openProblems }: { load: Load; refresh: num
           <div className="panel rounded p-4"><dt className="text-sm text-muted">People messaged</dt><dd className="mt-1 text-3xl font-semibold">{show(data.people)}</dd></div>
           <div className="panel rounded p-4"><dt className="text-sm text-muted">Tapped the button</dt><dd className="mt-1 text-3xl font-semibold">{show(data.tapped)}</dd><dd className="text-sm text-muted">{percent(data.tapped, data.people)} of people</dd></div>
         </dl>
-        {data.daily.length > 1 && <DailyChart daily={data.daily} />}
+        {data.daily.length > 1 && <DailyChart daily={data.daily} title="DMs sent per day" unit="DMs" />}
         <section aria-labelledby="accounts">
           <h2 id="accounts" className="font-semibold">By account</h2>
           <ul className="mt-2 divide-y divide-border border-y border-border">
@@ -258,10 +196,11 @@ function MessagesTab({ load, refresh, accounts, start }: { load: Load; refresh: 
   );
 }
 
-type Tab = "overview" | "reels" | "messages";
+type Tab = "views" | "overview" | "reels" | "messages";
+const TABS: Record<Tab, string> = { views: "Views", overview: "Overview", reels: "Reels", messages: "DM logs" };
 export function PhoneDashboard({ slug, unlocked: initial }: { slug: string; unlocked: boolean }) {
   const [unlocked, setUnlocked] = useState(initial);
-  const [tab, setTab] = useState<Tab>("overview");
+  const [tab, setTab] = useState<Tab>("views");
   const [startShow, setStartShow] = useState<Show>("all");
   const [refresh, setRefresh] = useState(0);
   const [accounts, setAccounts] = useState<string[] | null>(null);
@@ -271,7 +210,7 @@ export function PhoneDashboard({ slug, unlocked: initial }: { slug: string; unlo
     const data = await response.json().catch(() => ({ error: "Something went wrong. Try again." }));
     if (response.status === 401) setUnlocked(false);
     if (!response.ok) throw new Error(data.error === "Internal error" ? "Something went wrong. Try again." : data.error);
-    if (query.view === "overview") setAccounts((data as Overview).accounts.map((a) => a.username));
+    if (query.view === "views") setAccounts((data as { allAccounts: string[] }).allAccounts);
     return data as T;
   }, [slug]);
 
@@ -288,22 +227,23 @@ export function PhoneDashboard({ slug, unlocked: initial }: { slug: string; unlo
   return (
     <div className="mx-auto max-w-lg px-4 pb-28" style={{ paddingTop: "max(1rem, env(safe-area-inset-top))" }}>
       <header className="mb-3 flex items-center justify-between">
-        <h1 className="text-xl font-semibold">{{ overview: "Overview", reels: "Reels", messages: "DM logs" }[tab]}</h1>
+        <h1 className="text-xl font-semibold">{TABS[tab]}</h1>
         <div className="flex gap-4 text-sm">
           <button type="button" className="min-h-10 font-medium underline" onClick={() => setRefresh((n) => n + 1)}>Refresh</button>
           <button type="button" className="min-h-10 text-muted underline" onClick={() => void fetch(`/api/phone/${slug}/session`, { method: "DELETE" }).finally(() => setUnlocked(false))}>Lock</button>
         </div>
       </header>
       <main>
+        {tab === "views" && <ViewsTab load={load} refresh={refresh} />}
         {tab === "overview" && <OverviewTab load={load} refresh={refresh} openProblems={() => go("messages", "problems")} />}
         {tab === "reels" && accounts && <ReelsTab load={load} refresh={refresh} accounts={accounts} />}
         {tab === "messages" && accounts && <MessagesTab load={load} refresh={refresh} accounts={accounts} start={startShow} />}
       </main>
       <nav aria-label="Reports" className="fixed inset-x-0 bottom-0 border-t border-border bg-background" style={{ paddingBottom: "env(safe-area-inset-bottom)" }}>
-        <div className="mx-auto grid max-w-lg grid-cols-3">
-          {(["overview", "reels", "messages"] as const).map((t) => (
-            <button key={t} type="button" disabled={!accounts} aria-current={tab === t ? "page" : undefined} onClick={() => go(t)}
-              className={`min-h-14 border-t-2 text-sm ${tab === t ? "border-accent font-semibold" : "border-transparent text-muted"}`}>{{ overview: "Overview", reels: "Reels", messages: "DM logs" }[t]}</button>
+        <div className="mx-auto grid max-w-lg grid-cols-4">
+          {(Object.keys(TABS) as Tab[]).map((t) => (
+            <button key={t} type="button" disabled={!accounts && (t === "reels" || t === "messages")} aria-current={tab === t ? "page" : undefined} onClick={() => go(t)}
+              className={`min-h-14 border-t-2 text-sm ${tab === t ? "border-accent font-semibold" : "border-transparent text-muted"}`}>{TABS[t]}</button>
           ))}
         </div>
       </nav>
