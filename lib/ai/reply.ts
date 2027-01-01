@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { generateJson } from "./gemini";
-import { findUnsupportedClaims, fitsInstagram } from "./reply-checks";
+import { findUnsupportedClaims, fitsInstagram, wrongCurrencyPrices } from "./reply-checks";
 import {
   contactPromise,
   prefillsIn,
@@ -111,17 +111,23 @@ export async function draftReply({
       input: `Conversation so far, oldest first, as JSON:\n${transcript}\n\nWrite the next message from the business.${feedback}`,
       schema: linked ? linkedSchema : replySchema,
     });
+  const problemsIn = (text: string) =>
+    linked
+      ? [
+          ...[contactPromise(text)].flatMap((promise) => (promise ? [`"${promise}"`] : [])),
+          ...wrongCurrencyPrices(text, info),
+        ]
+      : [];
   let result = await write();
-  let promise = linked ? contactPromise(result.reply) : null;
-  if (promise) {
+  let problems = problemsIn(result.reply);
+  if (problems.length) {
     result = await write(
-      `\n\nYour last draft was rejected: it says "${promise}". Never promise that we will write or call. Ask them to tap the WhatsApp link instead.`
+      `\n\nYour last draft was rejected because of: ${problems.join(", ")}. Never promise that we will write or call. Never convert a price or give one country another's prices: without a listed price for their country, give no price. Ask them to tap the WhatsApp link instead.`
     );
-    promise = contactPromise(result.reply);
+    problems = problemsIn(result.reply);
   }
   let reply = result.reply.trim();
-  const unsupported = findUnsupportedClaims({ reply, businessInfo: info, customerText });
-  if (promise) unsupported.push(`"${promise}"`);
+  const unsupported = [...findUnsupportedClaims({ reply, businessInfo: info, customerText }), ...problems];
   if (linked && reply) {
     if (!/\bwa\.me\//i.test(reply)) {
       // The team's home link comes first in the business info, the farm link second.
@@ -130,7 +136,7 @@ export async function draftReply({
       reply = `${reply}\n\nhttps://wa.me/${number}`;
     }
     const own = "whatsapp_text" in result ? (result.whatsapp_text as string | null) : null;
-    reply = withPrefill(reply, prefills, usablePrefill(own, customerText, info), fitsInstagram);
+    reply = withPrefill(reply, prefills, usablePrefill(own, customerText), fitsInstagram);
   }
   return {
     reply,

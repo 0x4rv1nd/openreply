@@ -4,7 +4,7 @@ const generateJson = vi.hoisted(() => vi.fn());
 vi.mock("@/lib/ai/gemini", () => ({ generateJson }));
 
 import { buildSystemPrompt, draftReply } from "@/lib/ai/reply";
-import { fitsInstagram } from "@/lib/ai/reply-checks";
+import { fitsInstagram, wrongCurrencyPrices } from "@/lib/ai/reply-checks";
 import { contactPromise, prefillsIn, stripPrefill, usablePrefill, withPrefill } from "@/lib/ai/whatsapp-prefill";
 
 const HOME = "https://wa.me/919380360225";
@@ -88,6 +88,16 @@ describe("AI replies with a starting text", () => {
     expect(generateJson).toHaveBeenCalledTimes(2);
     generateJson.mockResolvedValue({ reply: "Our team will call you.", action: "reply", whatsapp_text: null });
     expect((await draft("call me")).unsupported).toHaveLength(1);
+  });
+
+  it("never sends a listed price under another currency", async () => {
+    const info = `${INFO}\nEurope: €168 / €190 / €210\nUAE: AED 498 / 550 / 616\nCanada: C$220 / C$245`;
+    expect(wrongCurrencyPrices("€168, AED 550, AED 616 and C$245", info)).toEqual([]);
+    expect(wrongCurrencyPrices("£168 or $220 or AED 168", info)).toEqual(["£168", "$220", "AED 168"]);
+    expect(wrongCurrencyPrices("PIN 587125, TDS 800, ₹4,900", info)).toEqual([]);
+    generateJson.mockResolvedValue({ reply: "It is £168.", action: "reply", whatsapp_text: null });
+    expect((await draft("price for uk?", info)).unsupported).toContain("£168");
+    expect(generateJson).toHaveBeenCalledTimes(2);
   });
 
   it("changes nothing for another business or plain links", async () => {

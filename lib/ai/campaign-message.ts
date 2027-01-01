@@ -519,7 +519,7 @@ export async function personalizeCampaignMessage(
         return withPrefill(
           message,
           prefills,
-          usablePrefill(own, input.customerText ?? "", settings.businessInfo),
+          usablePrefill(own, input.customerText ?? ""),
           fitsInstagram
         );
       }

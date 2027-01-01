@@ -102,6 +102,25 @@ export function findUnsupportedClaims({
   return [...new Set(problems)];
 }
 
+// "AED 498", "£168", "C$220". Rupees are left out: they are written in many ways.
+const FOREIGN_PRICE = /([A-Z]{0,2}[$€£]|\b(?!INR\b)[A-Z]{3}\b)\s?(\d[\d,]*)/g;
+const CURRENCY = /[A-Z]{0,2}[$€£]|\b(?:AED|QAR|OMR|KWD|LKR|MVR|USD|EUR|GBP|CAD|AUD|NZD|SGD|NGN|IDR|MYR|SAR|BHD|ZAR|KES|PHP|THB|RUB)\b/;
+
+/** Foreign prices whose currency and amount are not together on a line of the business info. */
+export function wrongCurrencyPrices(reply: string, businessInfo: string): string[] {
+  const lines = businessInfo.split("\n").map((line) => ({
+    currencies: new Set([...line.matchAll(FOREIGN_PRICE)].map((match) => match[1])),
+    amounts: new Set((line.match(/\d[\d,]*/g) ?? []).map((n) => n.replace(/\D/g, ""))),
+  }));
+  return [...reply.matchAll(FOREIGN_PRICE)]
+    .filter(([, currency]) => CURRENCY.test(currency))
+    .filter(
+      ([, currency, amount]) =>
+        !lines.some((line) => line.currencies.has(currency) && line.amounts.has(amount.replace(/\D/g, "")))
+    )
+    .map(([price]) => price);
+}
+
 export function fitsInstagram(text: string) {
   return Buffer.byteLength(text, "utf8") <= MAX_REPLY_BYTES;
 }

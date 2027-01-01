@@ -35,14 +35,13 @@ const encode = (text: string) =>
 /** The AI's starting text when it is safe to use, else null. */
 export function usablePrefill(
   raw: string | null | undefined,
-  customerText: string,
-  businessInfo = ""
+  customerText: string
 ): string | null {
   const text = (raw ?? "").replace(/\s+/g, " ").trim().replace(/[.\s]+$/, "");
   if (text.length < 10 || text.length > MAX_TEXT) return null;
   if (/https?:|www\.|wa\.me|₹|\brs\b|\d[\d\s-]{7,}\d/i.test(text)) return null;
   // Their words must not be given sizes or areas they never mentioned.
-  const known = new Set(`${customerText}\n${businessInfo}`.replace(/(\d),(?=\d)/g, "$1").match(/\d+/g) ?? []);
+  const known = new Set(customerText.replace(/(\d),(?=\d)/g, "$1").match(/\d+/g) ?? []);
   if ((text.replace(/(\d),(?=\d)/g, "$1").match(/\d+/g) ?? []).some((n) => !known.has(n))) return null;
   return text;
 }
@@ -66,7 +65,7 @@ export function withPrefill(
 
 /** How the AI describes the starting text it writes. */
 export const PREFILL_FIELD =
-  "The message this customer would send us on WhatsApp, in their voice, in English: what they want and what they told us (size, place, area in sq ft, city or country), for example \"Hi, I want a 40 plant tower for my balcony in Pune\". Under 120 characters. Only what they said; no phone number, price or link. Null when they said nothing specific.";
+  "The message this customer would send us on WhatsApp, in their voice, in English: what they want and what they told us (size, place, area in sq ft, city or country), for example \"Hi, I want a 40 plant tower for my balcony in Pune\". Under 120 characters. Only what they said: never a size they did not name, never several sizes; no phone number, price or link. Null when they said nothing specific.";
 
 // "our team will contact you", "we'll message you on WhatsApp", "will get back to you".
 const PROMISE = new RegExp(
